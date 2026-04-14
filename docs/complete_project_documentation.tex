@@ -1,0 +1,3513 @@
+% ============================================================================
+% COMPLETE PROJECT DOCUMENTATION - LaTeX Format
+% Gossip Protocol for Decentralized Federated Learning
+% ============================================================================
+% This comprehensive document contains ALL algorithms, workflows, and
+% pseudocode for the entire federated learning framework.
+%
+% Includes:
+% - Data partitioning algorithms (IID, Non-IID)
+% - Model architectures
+% - Centralized FedAvg
+% - All gossip topologies
+% - Stochastic gossip with energy tracking
+% - Complete experimental workflows
+% - Full API reference
+% ============================================================================
+
+\documentclass[12pt]{report}
+
+% Required packages
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{graphicx}
+
+\geometry{a4paper, margin=1in}
+
+% Algorithm style settings
+\algrenewcommand\algorithmicrequire{\textbf{Input:}}
+\algrenewcommand\algorithmicensure{\textbf{Output:}}
+\algrenewcommand\algorithmiccomment[1]{\hfill// #1}
+
+% Python code listing style
+\lstdefinestyle{python}{
+    language=Python,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{gray}\itshape,
+    stringstyle=\color{red},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    stepnumber=1,
+    numbersep=8pt,
+    backgroundcolor=\color{white},
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    frame=single,
+    tabsize=4,
+    captionpos=b,
+    breaklines=true,
+    breakatwhitespace=false,
+    escapeinside={(*@}{@*)}
+}
+
+\title{%
+    Gossip Protocol for Decentralized Federated Learning \\
+    \large Complete Implementation Documentation}
+\author{Master's Research Project}
+\date{December 2024}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+\listoffigures
+\listoftables
+\listofalgorithms
+
+\chapter{Introduction}
+
+\section{Project Overview}
+
+This framework implements and compares three fundamental approaches to federated learning:
+
+\begin{enumerate}
+    \item \textbf{Centralized Federated Learning (FedAvg)}: Traditional server-client architecture where a central server aggregates client updates
+    \item \textbf{Decentralized Gossip Protocol}: Peer-to-peer architecture where clients exchange models directly with neighbors
+    \item \textbf{Stochastic Gossip Protocol}: Energy-efficient gossip with probabilistic action selection
+\end{enumerate}
+
+\section{Key Research Questions}
+
+\begin{itemize}
+    \item How does network topology affect convergence speed?
+    \item What is the communication-accuracy trade-off?
+    \item How robust are different topologies to Non-IID data?
+    \item Can dynamic topologies improve robustness?
+    \item Is decentralized FL viable for real-world P2P networks?
+    \item How much energy can be saved with stochastic gossip?
+\end{itemize}
+
+\section{System Architecture}
+
+\subsection{Simulation Modes}
+
+\begin{table}[h]
+\centering
+\caption{Comparison of Simulation Modes}
+\label{tab:simulation_modes}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\textbf{Mode} & \textbf{Architecture} & \textbf{Aggregation} & \textbf{Energy} & \textbf{Use Case} \\ \midrule
+Centralized & Server-Client & Server FedAvg & No & Baseline \\
+Gossip (Sync) & Peer-to-Peer & Client FedAvg & No & P2P networks \\
+Gossip (Stochastic) & Peer-to-Peer & Selective FedAvg & \textbf{Yes} & Energy-efficient \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Network Topologies}
+
+\begin{table}[h]
+\centering
+\caption{Network Topology Comparison}
+\label{tab:topologies}
+\small
+\begin{tabular}{@{}llllll@{}}
+\toprule
+\textbf{Topology} & \textbf{Connections} & \textbf{Messages} & \textbf{Convergence} & \textbf{Scalability} & \textbf{Realism} \\ \midrule
+Fully-Connected & $N-1$ & $O(N^2)$ & Fastest & Poor & Low \\
+Ring & $2K$ & $O(N)$ & Slow & Excellent & Good \\
+Random (Fixed) & $K$ & $O(N)$ & Medium & Good & Moderate \\
+Random-Dynamic & $K$ (varies) & $O(N)$ & Medium & Good & High \\
+Star & Hub: $N-1$ & $O(N)$ & Mixed & Bottleneck & Hierarchical \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\chapter{Data Handling and Partitioning}
+
+\section{Dataset Loading}
+
+The framework supports three datasets: MNIST, Fashion-MNIST, and CIFAR-10.
+
+\begin{algorithm}[H]
+\caption{Load Dataset}
+\label{alg:load_dataset}
+\begin{algorithmic}[1]
+\Require Dataset name $D \in \{\text{MNIST}, \text{F-MNIST}, \text{CIFAR-10}\}$
+\Require Data path $P$
+\Ensure Training dataset $\mathcal{D}_{\text{train}}$, test dataset $\mathcal{D}_{\text{test}}$
+
+\If{$D = \text{MNIST}$}
+    \State $\text{transform} \gets \text{ToTensor}() \circ \text{Normalize}((0.1307,), (0.3081,))$
+    \State $\mathcal{D}_{\text{train}} \gets \text{MNIST}(P, \text{train}=\text{True}, \text{transform})$
+    \State $\mathcal{D}_{\text{test}} \gets \text{MNIST}(P, \text{train}=\text{False}, \text{transform})$
+\ElsIf{$D = \text{F-MNIST}$}
+    \State $\text{transform} \gets \text{ToTensor}() \circ \text{Normalize}((0.5,), (0.5,))$
+    \State $\mathcal{D}_{\text{train}} \gets \text{FashionMNIST}(P, \text{train}=\text{True}, \text{transform})$
+    \State $\mathcal{D}_{\text{test}} \gets \text{FashionMNIST}(P, \text{train}=\text{False}, \text{transform})$
+\ElsIf{$D = \text{CIFAR-10}$}
+    \State $\text{transform} \gets \text{ToTensor}() \circ \text{Normalize}((0.5,0.5,0.5), (0.5,0.5,0.5))$
+    \State $\mathcal{D}_{\text{train}} \gets \text{CIFAR10}(P, \text{train}=\text{True}, \text{transform})$
+    \State $\mathcal{D}_{\text{test}} \gets \text{CIFAR10}(P, \text{train}=\text{False}, \text{transform})$
+\EndIf
+
+\State \Return $\mathcal{D}_{\text{train}}, \mathcal{D}_{\text{test}}$
+\end{algorithmic}
+\end{algorithm}
+
+\section{IID Data Partitioning}
+
+Independent and Identically Distributed (IID) partitioning distributes data uniformly across clients.
+
+\begin{algorithm}[H]
+\caption{IID Data Partitioning}
+\label{alg:iid_partition}
+\begin{algorithmic}[1]
+\Require Training dataset $\mathcal{D} = \{(x_1, y_1), ..., (x_M, y_M)\}$
+\Require Number of clients $N$
+\Ensure Client datasets $\{\mathcal{D}_1, ..., \mathcal{D}_N\}$
+
+\State $M \gets |\mathcal{D}|$ \Comment{Total number of samples}
+\State $\text{indices} \gets \text{RandomPermutation}([0, 1, ..., M-1])$ \Comment{Shuffle indices}
+\State $\text{samples\_per\_client} \gets \lfloor M / N \rfloor$
+
+\For{$i = 1$ to $N$}
+    \State $\text{start} \gets (i-1) \times \text{samples\_per\_client}$
+    \State $\text{end} \gets i \times \text{samples\_per\_client}$
+    \State $\text{client\_indices}_i \gets \text{indices}[\text{start}:\text{end}]$
+    \State $\mathcal{D}_i \gets \{(x_j, y_j) | j \in \text{client\_indices}_i\}$
+\EndFor
+
+\State \Return $\{\mathcal{D}_1, ..., \mathcal{D}_N\}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Properties of IID Partitioning}
+
+\begin{itemize}
+    \item Each client receives $\approx M/N$ samples
+    \item Class distribution at each client matches global distribution
+    \item Easier convergence (clients have similar data distributions)
+    \item Ideal for baseline experiments
+\end{itemize}
+
+\section{Non-IID Data Partitioning}
+
+Non-IID partitioning creates heterogeneous data distributions across clients, simulating real-world scenarios.
+
+\subsection{Class-Based Non-IID Partitioning}
+
+\begin{algorithm}[H]
+\caption{Class-Based Non-IID Partitioning}
+\label{alg:noniid_class}
+\begin{algorithmic}[1]
+\Require Training dataset $\mathcal{D}$, number of clients $N$, classes per client $C$
+\Require Number of classes $K$ (e.g., 10 for MNIST)
+\Ensure Client datasets $\{\mathcal{D}_1, ..., \mathcal{D}_N\}$
+
+\State \textbf{// Step 1: Group samples by class}
+\For{$k = 0$ to $K-1$}
+    \State $\mathcal{C}_k \gets \{(x_j, y_j) \in \mathcal{D} | y_j = k\}$ \Comment{Samples of class $k$}
+    \State Shuffle $\mathcal{C}_k$ randomly
+\EndFor
+
+\State \textbf{// Step 2: Assign classes to clients}
+\State $\text{client\_classes} \gets \{\}$
+\For{$i = 1$ to $N$}
+    \State $\text{available} \gets \{0, 1, ..., K-1\}$
+    \State $\text{client\_classes}_i \gets \text{RandomSample}(\text{available}, C)$ \Comment{Select $C$ classes}
+\EndFor
+
+\State \textbf{// Step 3: Distribute samples to clients}
+\For{$i = 1$ to $N$}
+    \State $\mathcal{D}_i \gets \emptyset$
+    \For{$k \in \text{client\_classes}_i$}
+        \State $\text{samples\_for\_client} \gets \lfloor |\mathcal{C}_k| / (\text{count of clients with class } k) \rfloor$
+        \State $\mathcal{S} \gets$ Pop $\text{samples\_for\_client}$ samples from $\mathcal{C}_k$
+        \State $\mathcal{D}_i \gets \mathcal{D}_i \cup \mathcal{S}$
+    \EndFor
+\EndFor
+
+\State \Return $\{\mathcal{D}_1, ..., \mathcal{D}_N\}$
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Example:} With $N=10$ clients, $K=10$ classes, $C=2$:
+\begin{itemize}
+    \item Client 1 might have only classes \{0, 5\}
+    \item Client 2 might have only classes \{2, 7\}
+    \item This creates high data heterogeneity
+\end{itemize}
+
+\subsection{Dirichlet Distribution Non-IID Partitioning}
+
+\begin{algorithm}[H]
+\caption{Dirichlet Distribution Non-IID Partitioning}
+\label{alg:noniid_dirichlet}
+\begin{algorithmic}[1]
+\Require Training dataset $\mathcal{D}$, number of clients $N$, concentration parameter $\alpha$
+\Require Number of classes $K$
+\Ensure Client datasets $\{\mathcal{D}_1, ..., \mathcal{D}_N\}$
+
+\State \textbf{// Step 1: Group samples by class}
+\For{$k = 0$ to $K-1$}
+    \State $\mathcal{C}_k \gets \{(x_j, y_j) \in \mathcal{D} | y_j = k\}$
+    \State Shuffle $\mathcal{C}_k$ randomly
+\EndFor
+
+\State \textbf{// Step 2: Sample class distributions for each client}
+\For{$i = 1$ to $N$}
+    \State $\mathbf{p}_i \sim \text{Dirichlet}(\alpha \mathbf{1}_K)$ \Comment{Sample distribution over classes}
+    \State $\mathcal{D}_i \gets \emptyset$
+\EndFor
+
+\State \textbf{// Step 3: Distribute samples according to Dirichlet proportions}
+\For{$k = 0$ to $K-1$}
+    \State $\mathbf{q} \gets (\mathbf{p}_1[k], \mathbf{p}_2[k], ..., \mathbf{p}_N[k])$ \Comment{Proportions for class $k$}
+    \State Normalize: $\mathbf{q} \gets \mathbf{q} / ||\mathbf{q}||_1$
+
+    \For{$i = 1$ to $N$}
+        \State $n_{ik} \gets \lfloor \mathbf{q}_i \times |\mathcal{C}_k| \rfloor$ \Comment{Samples for client $i$, class $k$}
+        \State $\mathcal{S} \gets$ Pop $n_{ik}$ samples from $\mathcal{C}_k$
+        \State $\mathcal{D}_i \gets \mathcal{D}_i \cup \mathcal{S}$
+    \EndFor
+\EndFor
+
+\State \Return $\{\mathcal{D}_1, ..., \mathcal{D}_N\}$
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Concentration Parameter $\alpha$:}
+\begin{itemize}
+    \item $\alpha \to 0$: Highly non-IID (each client has few classes)
+    \item $\alpha = 0.5$: Moderate non-IID (default)
+    \item $\alpha \to \infty$: Approaches IID (uniform distribution)
+\end{itemize}
+
+\chapter{Model Architectures}
+
+\section{SimpleCNN for MNIST/Fashion-MNIST}
+
+\begin{algorithm}[H]
+\caption{SimpleCNN Architecture}
+\label{alg:simple_cnn}
+\begin{algorithmic}[1]
+\Require Input image $x \in \mathbb{R}^{1 \times 28 \times 28}$
+\Ensure Class prediction $\hat{y} \in \mathbb{R}^{10}$
+
+\State \textbf{// Convolutional Layers}
+\State $h_1 \gets \text{ReLU}(\text{Conv2d}(x, \text{in}=1, \text{out}=32, \text{kernel}=5))$ \Comment{$32 \times 24 \times 24$}
+\State $h_2 \gets \text{MaxPool2d}(h_1, \text{kernel}=2)$ \Comment{$32 \times 12 \times 12$}
+
+\State $h_3 \gets \text{ReLU}(\text{Conv2d}(h_2, \text{in}=32, \text{out}=64, \text{kernel}=5))$ \Comment{$64 \times 8 \times 8$}
+\State $h_4 \gets \text{MaxPool2d}(h_3, \text{kernel}=2)$ \Comment{$64 \times 4 \times 4$}
+
+\State \textbf{// Fully Connected Layers}
+\State $h_5 \gets \text{Flatten}(h_4)$ \Comment{$1024$-dimensional}
+\State $h_6 \gets \text{ReLU}(\text{Linear}(h_5, \text{in}=1024, \text{out}=512))$
+\State $h_7 \gets \text{Dropout}(h_6, p=0.5)$ \Comment{Regularization}
+\State $\hat{y} \gets \text{Linear}(h_7, \text{in}=512, \text{out}=10)$ \Comment{Logits}
+
+\State \Return $\hat{y}$
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Total Parameters:} 1,630,090
+
+\section{CIFAR10\_CNN Architecture}
+
+\begin{algorithm}[H]
+\caption{CIFAR10 CNN Architecture}
+\label{alg:cifar_cnn}
+\begin{algorithmic}[1]
+\Require Input image $x \in \mathbb{R}^{3 \times 32 \times 32}$
+\Ensure Class prediction $\hat{y} \in \mathbb{R}^{10}$
+
+\State \textbf{// Convolutional Block 1}
+\State $h_1 \gets \text{ReLU}(\text{Conv2d}(x, \text{in}=3, \text{out}=64, \text{kernel}=3, \text{padding}=1))$
+\State $h_2 \gets \text{ReLU}(\text{Conv2d}(h_1, \text{in}=64, \text{out}=64, \text{kernel}=3, \text{padding}=1))$
+\State $h_3 \gets \text{MaxPool2d}(h_2, \text{kernel}=2)$ \Comment{$64 \times 16 \times 16$}
+
+\State \textbf{// Convolutional Block 2}
+\State $h_4 \gets \text{ReLU}(\text{Conv2d}(h_3, \text{in}=64, \text{out}=128, \text{kernel}=3, \text{padding}=1))$
+\State $h_5 \gets \text{ReLU}(\text{Conv2d}(h_4, \text{in}=128, \text{out}=128, \text{kernel}=3, \text{padding}=1))$
+\State $h_6 \gets \text{MaxPool2d}(h_5, \text{kernel}=2)$ \Comment{$128 \times 8 \times 8$}
+
+\State \textbf{// Convolutional Block 3}
+\State $h_7 \gets \text{ReLU}(\text{Conv2d}(h_6, \text{in}=128, \text{out}=256, \text{kernel}=3, \text{padding}=1))$
+\State $h_8 \gets \text{ReLU}(\text{Conv2d}(h_7, \text{in}=256, \text{out}=256, \text{kernel}=3, \text{padding}=1))$
+\State $h_9 \gets \text{MaxPool2d}(h_8, \text{kernel}=2)$ \Comment{$256 \times 4 \times 4$}
+
+\State \textbf{// Fully Connected Layers}
+\State $h_{10} \gets \text{Flatten}(h_9)$ \Comment{$4096$-dimensional}
+\State $h_{11} \gets \text{ReLU}(\text{Linear}(h_{10}, \text{in}=4096, \text{out}=512))$
+\State $h_{12} \gets \text{Dropout}(h_{11}, p=0.5)$
+\State $\hat{y} \gets \text{Linear}(h_{12}, \text{in}=512, \text{out}=10)$
+
+\State \Return $\hat{y}$
+\end{algorithmic}
+\end{algorithm}
+
+\section{ResNet Architecture}
+
+ResNet (Residual Network) is a deep neural network architecture that uses skip connections to enable training of very deep networks. Our implementation wraps the torchvision ResNet models and adapts them for federated learning on CIFAR-10.
+
+\subsection{Residual Block}
+
+The key innovation of ResNet is the \textbf{residual block}, which learns a residual mapping instead of the direct mapping:
+
+\[
+\mathbf{y} = \mathcal{F}(\mathbf{x}, \{W_i\}) + \mathbf{x}
+\]
+
+where $\mathcal{F}(\mathbf{x}, \{W_i\})$ is the residual function to be learned, and $\mathbf{x}$ is the identity shortcut connection.
+
+\begin{algorithm}[H]
+\caption{Basic Residual Block}
+\label{alg:residual_block}
+\begin{algorithmic}[1]
+\Require Input feature map $\mathbf{x} \in \mathbb{R}^{C \times H \times W}$
+\Ensure Output feature map $\mathbf{y} \in \mathbb{R}^{C' \times H' \times W'}$
+
+\State \textbf{// Main path (residual function $\mathcal{F}$)}
+\State $h_1 \gets \text{Conv2d}(\mathbf{x}, \text{kernel}=3, \text{padding}=1)$
+\State $h_2 \gets \text{BatchNorm2d}(h_1)$
+\State $h_3 \gets \text{ReLU}(h_2)$
+\State $h_4 \gets \text{Conv2d}(h_3, \text{kernel}=3, \text{padding}=1)$
+\State $h_5 \gets \text{BatchNorm2d}(h_4)$
+
+\State \textbf{// Skip connection (identity or projection)}
+\If{dimensions match}
+    \State $\text{shortcut} \gets \mathbf{x}$ \Comment{Identity shortcut}
+\Else
+    \State $\text{shortcut} \gets \text{Conv2d}(\mathbf{x}, \text{kernel}=1, \text{stride}=2)$ \Comment{Projection}
+    \State $\text{shortcut} \gets \text{BatchNorm2d}(\text{shortcut})$
+\EndIf
+
+\State \textbf{// Combine and activate}
+\State $\mathbf{y} \gets \text{ReLU}(h_5 + \text{shortcut})$
+
+\State \Return $\mathbf{y}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{ResNet18 Architecture}
+
+ResNet18 consists of 18 layers organized into 4 stages, each containing 2 basic residual blocks:
+
+\begin{algorithm}[H]
+\caption{ResNet18 Architecture for CIFAR-10}
+\label{alg:resnet18}
+\begin{algorithmic}[1]
+\Require Input image $\mathbf{x} \in \mathbb{R}^{3 \times 32 \times 32}$
+\Ensure Class prediction $\hat{y} \in \mathbb{R}^{10}$
+
+\State \textbf{// Initial convolution (stem)}
+\State $h_0 \gets \text{Conv2d}(\mathbf{x}, \text{out}=64, \text{kernel}=7, \text{stride}=2, \text{padding}=3)$ \Comment{$64 \times 16 \times 16$}
+\State $h_0 \gets \text{BatchNorm2d}(h_0)$
+\State $h_0 \gets \text{ReLU}(h_0)$
+\State $h_0 \gets \text{MaxPool2d}(h_0, \text{kernel}=3, \text{stride}=2, \text{padding}=1)$ \Comment{$64 \times 8 \times 8$}
+
+\State \textbf{// Stage 1: 64 channels, 2 blocks}
+\State $h_1 \gets \text{ResidualBlock}(h_0, \text{channels}=64)$
+\State $h_1 \gets \text{ResidualBlock}(h_1, \text{channels}=64)$ \Comment{$64 \times 8 \times 8$}
+
+\State \textbf{// Stage 2: 128 channels, 2 blocks (downsample)}
+\State $h_2 \gets \text{ResidualBlock}(h_1, \text{channels}=128, \text{stride}=2)$
+\State $h_2 \gets \text{ResidualBlock}(h_2, \text{channels}=128)$ \Comment{$128 \times 4 \times 4$}
+
+\State \textbf{// Stage 3: 256 channels, 2 blocks (downsample)}
+\State $h_3 \gets \text{ResidualBlock}(h_2, \text{channels}=256, \text{stride}=2)$
+\State $h_3 \gets \text{ResidualBlock}(h_3, \text{channels}=256)$ \Comment{$256 \times 2 \times 2$}
+
+\State \textbf{// Stage 4: 512 channels, 2 blocks (downsample)}
+\State $h_4 \gets \text{ResidualBlock}(h_3, \text{channels}=512, \text{stride}=2)$
+\State $h_4 \gets \text{ResidualBlock}(h_4, \text{channels}=512)$ \Comment{$512 \times 1 \times 1$}
+
+\State \textbf{// Classification head}
+\State $h_5 \gets \text{AdaptiveAvgPool2d}(h_4, \text{output\_size}=1)$ \Comment{$512 \times 1 \times 1$}
+\State $h_6 \gets \text{Flatten}(h_5)$ \Comment{$512$-dimensional}
+\State $\hat{y} \gets \text{Linear}(h_6, \text{in}=512, \text{out}=10)$ \Comment{Logits}
+
+\State \Return $\hat{y}$
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Total Parameters:} 11,181,642
+
+\subsection{ResNet Variants}
+
+Our implementation supports three ResNet depths:
+
+\begin{table}[h]
+\centering
+\caption{ResNet Variants and Parameter Counts}
+\label{tab:resnet_variants}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Model} & \textbf{Layers} & \textbf{Parameters} & \textbf{Block Type} \\ \midrule
+ResNet18 & 18 & 11.2M & Basic Block \\
+ResNet34 & 34 & 21.3M & Basic Block \\
+ResNet50 & 50 & 23.5M & Bottleneck Block \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{ResNet Wrapper Implementation}
+
+The \texttt{ResNet} class wraps torchvision's pretrained ResNet models and adapts them for federated learning:
+
+\begin{lstlisting}[style=python]
+class ResNet(nn.Module):
+    def __init__(self, num_classes=10, depth=18,
+                 pretrained=False, input_channels=3):
+        super(ResNet, self).__init__()
+
+        # Select ResNet architecture based on depth
+        if depth == 18:
+            self.model = models.resnet18(pretrained=pretrained)
+        elif depth == 34:
+            self.model = models.resnet34(pretrained=pretrained)
+        elif depth == 50:
+            self.model = models.resnet50(pretrained=pretrained)
+
+        # Modify first conv layer if input channels != 3
+        if input_channels != 3:
+            self.model.conv1 = nn.Conv2d(
+                input_channels, 64, kernel_size=7,
+                stride=2, padding=3, bias=False
+            )
+
+        # Modify final FC layer for num_classes
+        num_features = self.model.fc.in_features
+        self.model.fc = nn.Linear(num_features, num_classes)
+
+    def forward(self, x):
+        return self.model(x)
+\end{lstlisting}
+
+\subsection{Model Selection Logic}
+
+The \texttt{create\_model()} factory function automatically selects the appropriate model:
+
+\begin{lstlisting}[style=python]
+def create_model(model_name, num_classes=10,
+                 input_channels=1, **kwargs):
+    if model_name.upper() == "CNN":
+        if input_channels == 3:
+            return CIFAR10_CNN(num_classes, **kwargs)
+        else:
+            return SimpleCNN(num_classes, input_channels, **kwargs)
+    elif model_name.upper() == "RESNET":
+        return ResNet(
+            num_classes=num_classes,
+            depth=kwargs.get('depth', 18),
+            pretrained=kwargs.get('pretrained', False),
+            input_channels=input_channels
+        )
+\end{lstlisting}
+
+\subsection{BatchNorm Considerations in Federated Learning}
+
+ResNet uses Batch Normalization layers extensively, which can cause issues in federated learning:
+
+\begin{enumerate}
+    \item \textbf{Small Batch Problem:} BatchNorm requires batch size $> 1$ during training. When a client has very few samples and the last batch contains only 1 sample, BatchNorm fails with the error: \texttt{Expected more than 1 value per channel when training}.
+
+    \item \textbf{Solution:} Use \texttt{drop\_last=True} in the DataLoader to discard incomplete batches:
+
+\begin{lstlisting}[style=python]
+self.train_loader = DataLoader(
+    self.local_dataset,
+    batch_size=self.batch_size,
+    shuffle=True,
+    drop_last=True  # Prevent BatchNorm errors
+)
+\end{lstlisting}
+
+    \item \textbf{Running Statistics:} BatchNorm maintains running mean and variance statistics that are updated during training. In federated learning, these statistics are local to each client and may diverge, potentially causing accuracy degradation when averaging models.
+\end{enumerate}
+
+\subsection{Configuration}
+
+Enable ResNet in \texttt{config.yaml}:
+
+\begin{lstlisting}[style=yaml]
+model:
+  architecture: "ResNet"    # Use ResNet instead of CNN
+  resnet:
+    depth: 18               # ResNet depth: 18, 34, or 50
+    pretrained: false       # Use ImageNet pretrained weights
+\end{lstlisting}
+
+\subsection{When to Use ResNet vs CNN}
+
+\begin{table}[h]
+\centering
+\caption{Model Selection Guidelines}
+\label{tab:model_selection}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Scenario} & \textbf{Recommended Model} & \textbf{Reason} \\ \midrule
+MNIST/F-MNIST & SimpleCNN & Simpler images, fewer parameters \\
+CIFAR-10 (quick experiments) & CIFAR10\_CNN & Faster training, reasonable accuracy \\
+CIFAR-10 (best accuracy) & ResNet18 & Higher capacity, better features \\
+Large-scale datasets & ResNet34/50 & More depth for complex patterns \\
+Limited compute/memory & CNN & Fewer parameters (1-2M vs 11M+) \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\chapter{Client and Server Implementation}
+
+\section{Client Class}
+
+\begin{algorithm}[H]
+\caption{Client Local Training}
+\label{alg:client_train}
+\begin{algorithmic}[1]
+\Require Client model $w$, local dataset $\mathcal{D}_i$, number of epochs $E$
+\Require Learning rate $\eta$, batch size $B$
+\Ensure Trained weights $w'$, number of samples $n$, metrics $M$
+
+\State Initialize optimizer: $\text{opt} \gets \text{SGD}(w, \eta, \text{momentum}=0.9)$
+\State Initialize loss function: $\mathcal{L} \gets \text{CrossEntropyLoss}()$
+\State $\text{dataloader} \gets \text{DataLoader}(\mathcal{D}_i, \text{batch\_size}=B, \text{shuffle}=\text{True})$
+
+\For{$e = 1$ to $E$} \Comment{Local epochs}
+    \State $\text{epoch\_loss} \gets 0$
+    \State $\text{correct} \gets 0$
+    \State $\text{total} \gets 0$
+
+    \For{$(\mathbf{x}_{\text{batch}}, \mathbf{y}_{\text{batch}}) \in \text{dataloader}$}
+        \State \textbf{// Forward pass}
+        \State $\hat{\mathbf{y}} \gets w(\mathbf{x}_{\text{batch}})$ \Comment{Model prediction}
+        \State $\ell \gets \mathcal{L}(\hat{\mathbf{y}}, \mathbf{y}_{\text{batch}})$ \Comment{Compute loss}
+
+        \State \textbf{// Backward pass}
+        \State $\text{opt}.\text{zero\_grad}()$
+        \State $\ell.\text{backward}()$ \Comment{Compute gradients}
+        \State $\text{opt}.\text{step}()$ \Comment{Update weights: $w \gets w - \eta \nabla_w \ell$}
+
+        \State \textbf{// Track metrics}
+        \State $\text{epoch\_loss} \gets \text{epoch\_loss} + \ell.\text{item}() \times |\mathbf{y}_{\text{batch}}|$
+        \State $\text{pred} \gets \arg\max(\hat{\mathbf{y}}, \text{dim}=1)$
+        \State $\text{correct} \gets \text{correct} + \sum(\text{pred} == \mathbf{y}_{\text{batch}})$
+        \State $\text{total} \gets \text{total} + |\mathbf{y}_{\text{batch}}|$
+    \EndFor
+
+    \State $\text{avg\_loss} \gets \text{epoch\_loss} / \text{total}$
+    \State $\text{accuracy} \gets 100 \times \text{correct} / \text{total}$
+    \State Print: ``Epoch $e$/$E$ | Loss: $\text{avg\_loss}$ | Accuracy: $\text{accuracy}\%$''
+\EndFor
+
+\State $w' \gets w$ \Comment{Final trained weights}
+\State $n \gets |\mathcal{D}_i|$ \Comment{Number of local samples}
+\State $M \gets \{\text{loss}: \text{avg\_loss}, \text{accuracy}: \text{accuracy}\}$
+
+\State \Return $w', n, M$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Client Energy Tracking (for Stochastic Gossip)}
+
+\begin{lstlisting}[style=python, caption=Client Energy Tracking Implementation]
+class Client:
+    def __init__(self, ...):
+        # Standard attributes
+        self.model = model
+        self.dataset = dataset
+        self.optimizer = optimizer
+
+        # Energy tracking (for stochastic gossip)
+        self.train_count = 0           # Number of training operations
+        self.aggregate_count = 0       # Number of aggregation operations
+        self.idle_count = 0            # Number of idle operations
+        self.has_trained_model = False # Has client trained at least once?
+
+    def increment_train_count(self):
+        """Called when client performs training"""
+        self.train_count += 1
+        self.has_trained_model = True
+
+    def increment_aggregate_count(self):
+        """Called when client performs aggregation"""
+        self.aggregate_count += 1
+
+    def increment_idle_count(self):
+        """Called when client is idle"""
+        self.idle_count += 1
+
+    def get_energy_stats(self, train_cost=100.0, aggregate_cost=5.0):
+        """Calculate energy consumption"""
+        train_energy = self.train_count * train_cost
+        aggregate_energy = self.aggregate_count * aggregate_cost
+        total_energy = train_energy + aggregate_energy
+
+        return {
+            'train_count': self.train_count,
+            'aggregate_count': self.aggregate_count,
+            'idle_count': self.idle_count,
+            'train_energy': train_energy,
+            'aggregate_energy': aggregate_energy,
+            'total_energy': total_energy
+        }
+\end{lstlisting}
+
+\section{Server Class}
+
+\begin{algorithm}[H]
+\caption{Server FedAvg Aggregation}
+\label{alg:server_aggregate}
+\begin{algorithmic}[1]
+\Require Client updates $\mathcal{U} = \{(w_1, n_1), ..., (w_N, n_N)\}$
+\Require Weighted aggregation flag $\text{weighted}$
+\Ensure Aggregated global weights $w_{\text{global}}$
+
+\If{$\text{weighted} = \text{True}$}
+    \State $N_{\text{total}} \gets \sum_{i=1}^N n_i$ \Comment{Total samples across all clients}
+    \State $w_{\text{global}} \gets \sum_{i=1}^N \frac{n_i}{N_{\text{total}}} \cdot w_i$ \Comment{Weighted average}
+\Else
+    \State $w_{\text{global}} \gets \frac{1}{N} \sum_{i=1}^N w_i$ \Comment{Simple average}
+\EndIf
+
+\State \Return $w_{\text{global}}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{FedAvg Mathematical Formulation}
+
+For model parameters $\theta$, the FedAvg update is:
+
+\begin{equation}
+\theta_{t+1} = \sum_{i=1}^N \frac{n_i}{N_{\text{total}}} \theta_i^{t+1}
+\end{equation}
+
+where:
+\begin{itemize}
+    \item $\theta_i^{t+1}$ are the locally trained parameters at client $i$ at round $t+1$
+    \item $n_i$ is the number of training samples at client $i$
+    \item $N_{\text{total}} = \sum_{i=1}^N n_i$ is the total number of samples
+\end{itemize}
+
+\chapter{Centralized Federated Learning}
+
+\section{Complete FedAvg Algorithm}
+
+\begin{algorithm}[H]
+\caption{Centralized Federated Averaging (FedAvg)}
+\label{alg:fedavg_complete}
+\begin{algorithmic}[1]
+\Require Global model $w_0$, clients $\mathcal{C} = \{C_1, ..., C_N\}$
+\Require Number of rounds $R$, local epochs $E$, learning rate $\eta$
+\Require Test dataset $\mathcal{D}_{\text{test}}$
+\Ensure Trained global model $w_R$
+
+\State Initialize global model $w_0$ with random weights
+\State $\text{history} \gets \{\text{train\_loss}: [], \text{train\_acc}: [], \text{test\_loss}: [], \text{test\_acc}: []\}$
+
+\For{$t = 1$ to $R$} \Comment{Communication rounds}
+    \State Print: ``--- Round $t$/$R$ ---''
+
+    \State \textbf{// Step 1: Broadcast global model to all clients}
+    \For{$i = 1$ to $N$}
+        \State $C_i.\text{receive\_model}(w_{t-1})$ \Comment{Deep copy of global weights}
+    \EndFor
+
+    \State \textbf{// Step 2: Clients train locally (parallel)}
+    \State $\mathcal{U} \gets \{\}$ \Comment{Client updates}
+    \For{$i = 1$ to $N$}
+        \State $(w_i, n_i, M_i) \gets C_i.\text{train\_local}(E, \eta)$
+        \State $\mathcal{U} \gets \mathcal{U} \cup \{(w_i, n_i, M_i)\}$
+        \State Print: ``Client $i$ | Loss: $M_i[\text{loss}]$ | Accuracy: $M_i[\text{accuracy}]\%$''
+    \EndFor
+
+    \State \textbf{// Step 3: Calculate training metrics (weighted average)}
+    \State $N_{\text{total}} \gets \sum_{(w_i, n_i, M_i) \in \mathcal{U}} n_i$
+    \State $\text{train\_loss}_t \gets \frac{1}{N_{\text{total}}} \sum_{(w_i, n_i, M_i) \in \mathcal{U}} n_i \cdot M_i[\text{loss}]$
+    \State $\text{train\_acc}_t \gets \frac{1}{N_{\text{total}}} \sum_{(w_i, n_i, M_i) \in \mathcal{U}} n_i \cdot M_i[\text{accuracy}]$
+
+    \State \textbf{// Step 4: Server aggregates using FedAvg}
+    \State $w_t \gets \text{FedAvg}(\mathcal{U}, \text{weighted}=\text{True})$
+
+    \State \textbf{// Step 5: Evaluate on test set}
+    \State $(\text{test\_loss}_t, \text{test\_acc}_t) \gets \text{Evaluate}(w_t, \mathcal{D}_{\text{test}})$
+
+    \State \textbf{// Step 6: Log and print metrics}
+    \State Append $\text{train\_loss}_t$ to $\text{history}[\text{train\_loss}]$
+    \State Append $\text{train\_acc}_t$ to $\text{history}[\text{train\_acc}]$
+    \State Append $\text{test\_loss}_t$ to $\text{history}[\text{test\_loss}]$
+    \State Append $\text{test\_acc}_t$ to $\text{history}[\text{test\_acc}]$
+
+    \State Print: ``[Round $t$]''
+    \State Print: ``  Train Loss: $\text{train\_loss}_t$ | Train Acc: $\text{train\_acc}_t\%$''
+    \State Print: ``  Test Loss: $\text{test\_loss}_t$ | Test Acc: $\text{test\_acc}_t\%$''
+\EndFor
+
+\State Save model: $w_R$
+\State Save metrics: $\text{history}$
+\State \Return $w_R$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Evaluation Procedure}
+
+\begin{algorithm}[H]
+\caption{Model Evaluation}
+\label{alg:evaluate}
+\begin{algorithmic}[1]
+\Require Model weights $w$, test dataset $\mathcal{D}_{\text{test}}$, batch size $B$
+\Ensure Test loss $\ell_{\text{test}}$, test accuracy $\text{acc}_{\text{test}}$
+
+\State Set model to evaluation mode: $w.\text{eval}()$
+\State $\text{total\_loss} \gets 0$, $\text{correct} \gets 0$, $\text{total} \gets 0$
+\State $\text{test\_loader} \gets \text{DataLoader}(\mathcal{D}_{\text{test}}, B, \text{shuffle}=\text{False})$
+
+\State \textbf{// Disable gradient computation for efficiency}
+\State \textbf{with} torch.no\_grad():
+\For{$(\mathbf{x}_{\text{batch}}, \mathbf{y}_{\text{batch}}) \in \text{test\_loader}$}
+    \State $\hat{\mathbf{y}} \gets w(\mathbf{x}_{\text{batch}})$
+    \State $\ell \gets \text{CrossEntropyLoss}(\hat{\mathbf{y}}, \mathbf{y}_{\text{batch}})$
+    \State $\text{total\_loss} \gets \text{total\_loss} + \ell.\text{item}() \times |\mathbf{y}_{\text{batch}}|$
+
+    \State $\text{pred} \gets \arg\max(\hat{\mathbf{y}}, \text{dim}=1)$
+    \State $\text{correct} \gets \text{correct} + \sum(\text{pred} == \mathbf{y}_{\text{batch}})$
+    \State $\text{total} \gets \text{total} + |\mathbf{y}_{\text{batch}}|$
+\EndFor
+
+\State $\ell_{\text{test}} \gets \text{total\_loss} / \text{total}$
+\State $\text{acc}_{\text{test}} \gets 100 \times \text{correct} / \text{total}$
+
+\State \Return $\ell_{\text{test}}, \text{acc}_{\text{test}}$
+\end{algorithmic}
+\end{algorithm}
+
+\chapter{Topology Building Algorithms}
+
+\section{Fully-Connected Topology}
+
+\begin{algorithm}[H]
+\caption{Build Fully-Connected Topology}
+\label{alg:topo_fully_complete}
+\begin{algorithmic}[1]
+\Require Number of clients $N$
+\Ensure Topology $\mathcal{T} = \{(i, \mathcal{N}_i) | i \in [1,N]\}$
+
+\State $\mathcal{T} \gets \{\}$
+
+\For{$i = 1$ to $N$}
+    \State $\mathcal{N}_i \gets \{\}$ \Comment{Neighbor set for client $i$}
+    \For{$j = 1$ to $N$}
+        \If{$j \neq i$}
+            \State $\mathcal{N}_i \gets \mathcal{N}_i \cup \{j\}$ \Comment{Connect to all others}
+        \EndIf
+    \EndFor
+    \State $\mathcal{T}[i] \gets \mathcal{N}_i$
+\EndFor
+
+\State \Return $\mathcal{T}$
+
+\State
+\State \textbf{Complexity Analysis:}
+\State Time: $O(N^2)$, Space: $O(N^2)$
+\State Each client has $N-1$ neighbors
+\State Total edges: $N(N-1)/2$ (undirected graph)
+\State Total messages per round: $N(N-1)$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Ring Topology}
+
+\begin{algorithm}[H]
+\caption{Build Ring Topology}
+\label{alg:topo_ring_complete}
+\begin{algorithmic}[1]
+\Require Number of clients $N$, neighbors per side $K$
+\Ensure Topology $\mathcal{T} = \{(i, \mathcal{N}_i) | i \in [1,N]\}$
+
+\State $\mathcal{T} \gets \{\}$
+
+\For{$i = 1$ to $N$}
+    \State $\mathcal{N}_i \gets \{\}$
+
+    \State \textbf{// Add left neighbors}
+    \For{$k = 1$ to $K$}
+        \State $\text{left\_neighbor} \gets (i - k - 1 + N) \mod N + 1$ \Comment{Wrap around}
+        \State $\mathcal{N}_i \gets \mathcal{N}_i \cup \{\text{left\_neighbor}\}$
+    \EndFor
+
+    \State \textbf{// Add right neighbors}
+    \For{$k = 1$ to $K$}
+        \State $\text{right\_neighbor} \gets (i + k - 1) \mod N + 1$ \Comment{Wrap around}
+        \If{$\text{right\_neighbor} \notin \mathcal{N}_i$} \Comment{Avoid duplicates for small $N$}
+            \State $\mathcal{N}_i \gets \mathcal{N}_i \cup \{\text{right\_neighbor}\}$
+        \EndIf
+    \EndFor
+
+    \State $\mathcal{T}[i] \gets \mathcal{N}_i$
+\EndFor
+
+\State \Return $\mathcal{T}$
+
+\State
+\State \textbf{Example with $N=10$, $K=2$:}
+\State Client 1: neighbors = \{9, 10, 2, 3\}
+\State Client 5: neighbors = \{3, 4, 6, 7\}
+\State Client 10: neighbors = \{8, 9, 1, 2\}
+\end{algorithmic}
+\end{algorithm}
+
+\section{Random-Fixed Topology}
+
+\begin{algorithm}[H]
+\caption{Build Random-Fixed Topology}
+\label{alg:topo_random_fixed}
+\begin{algorithmic}[1]
+\Require Number of clients $N$, neighbors per client $K$, random seed $s$
+\Ensure Topology $\mathcal{T} = \{(i, \mathcal{N}_i) | i \in [1,N]\}$
+
+\State Set random seed: $\text{random.seed}(s)$ \Comment{For reproducibility}
+\State $\mathcal{T} \gets \{\}$
+
+\For{$i = 1$ to $N$}
+    \State $\text{candidates} \gets \{j | j \in [1,N], j \neq i\}$ \Comment{All except self}
+    \State $K' \gets \min(K, |\text{candidates}|)$ \Comment{Handle case when $K > N-1$}
+    \State $\mathcal{N}_i \gets \text{RandomSample}(\text{candidates}, K')$ \Comment{Select $K'$ random neighbors}
+    \State $\mathcal{T}[i] \gets \mathcal{N}_i$
+\EndFor
+
+\State \Return $\mathcal{T}$
+
+\State
+\State \textbf{Properties:}
+\State - Topology is FIXED for all rounds (same seed gives same topology)
+\State - Reproducible experiments
+\State - Each client has exactly $K$ neighbors
+\State - Total messages per round: $N \times K$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Random-Dynamic Topology}
+
+\begin{algorithm}[H]
+\caption{Build Random-Dynamic Topology}
+\label{alg:topo_random_dynamic}
+\begin{algorithmic}[1]
+\Require Number of clients $N$, neighbors per client $K$
+\Ensure Topology $\mathcal{T} = \{(i, \mathcal{N}_i) | i \in [1,N]\}$
+
+\State $\mathcal{T} \gets \{\}$
+
+\For{$i = 1$ to $N$}
+    \State $\text{candidates} \gets \{j | j \in [1,N], j \neq i\}$
+    \State $K' \gets \min(K, |\text{candidates}|)$
+    \State $\mathcal{N}_i \gets \text{RandomSample}(\text{candidates}, K')$ \Comment{NEW selection each call}
+    \State $\mathcal{T}[i] \gets \mathcal{N}_i$
+\EndFor
+
+\State \Return $\mathcal{T}$
+
+\State
+\State \textbf{Usage in Gossip Protocol:}
+\State This function is called at the \textbf{beginning of EVERY round}
+\State Round 1: $\mathcal{T}_1 \gets \text{BuildRandomDynamicTopology}(N, K)$
+\State Round 2: $\mathcal{T}_2 \gets \text{BuildRandomDynamicTopology}(N, K)$ (DIFFERENT!)
+\State Round 3: $\mathcal{T}_3 \gets \text{BuildRandomDynamicTopology}(N, K)$ (DIFFERENT!)
+\State
+\State \textbf{Advantages:}
+\State - More robust (no permanent bottlenecks)
+\State - Simulates realistic P2P networks (churn)
+\State - Better exploration of network
+\State
+\State \textbf{Disadvantages:}
+\State - Non-reproducible (different each run unless seed is reset)
+\State - Slightly slower convergence than fixed
+\end{algorithmic}
+\end{algorithm}
+
+\section{Star Topology}
+
+\begin{algorithm}[H]
+\caption{Build Star Topology}
+\label{alg:topo_star}
+\begin{algorithmic}[1]
+\Require Number of clients $N$, hub client ID $h$ (default: 1)
+\Ensure Topology $\mathcal{T} = \{(i, \mathcal{N}_i) | i \in [1,N]\}$
+
+\State $\mathcal{T} \gets \{\}$
+
+\For{$i = 1$ to $N$}
+    \If{$i = h$} \Comment{Hub client}
+        \State $\mathcal{N}_i \gets \{j | j \in [1,N], j \neq h\}$ \Comment{Connect to all others}
+    \Else \Comment{Non-hub client}
+        \State $\mathcal{N}_i \gets \{h\}$ \Comment{Connect only to hub}
+    \EndIf
+    \State $\mathcal{T}[i] \gets \mathcal{N}_i$
+\EndFor
+
+\State \Return $\mathcal{T}$
+
+\State
+\State \textbf{Example with $N=10$, $h=1$:}
+\State Client 1 (hub): neighbors = \{2, 3, 4, 5, 6, 7, 8, 9, 10\}
+\State Client 2: neighbors = \{1\}
+\State Client 3: neighbors = \{1\}
+\State ...
+\State Client 10: neighbors = \{1\}
+\State
+\State \textbf{Properties:}
+\State - Hub has $N-1$ neighbors
+\State - Non-hub clients have 1 neighbor
+\State - Total messages: $2(N-1)$ (lowest!)
+\State - Hub is bottleneck and single point of failure
+\State - Useful for hierarchical scenarios (edge server + devices)
+\end{algorithmic}
+\end{algorithm}
+
+\chapter{Synchronous Gossip Protocol}
+
+\section{Complete Synchronous Gossip Algorithm}
+
+\begin{algorithm}[H]
+\caption{Synchronous Gossip Learning}
+\label{alg:gossip_sync_complete}
+\begin{algorithmic}[1]
+\Require Clients $\mathcal{C} = \{C_1, ..., C_N\}$, topology type $T$, topology params $P$
+\Require Number of rounds $R$, local epochs $E$, test dataset $\mathcal{D}_{\text{test}}$
+\Ensure Trained client models $\{w_1^R, ..., w_N^R\}$
+
+\State \textbf{// Initialization}
+\State $w_0 \gets \text{CreateModel}()$ \Comment{Initial model with random weights}
+\For{$i = 1$ to $N$}
+    \State $C_i.\text{set\_model}(\text{DeepCopy}(w_0))$ \Comment{Each client gets independent copy}
+\EndFor
+
+\State \textbf{// Build topology}
+\State $\mathcal{T} \gets \text{BuildTopology}(T, N, P)$
+\State $\text{is\_dynamic} \gets (T = \text{random\_dynamic})$
+\State Print topology statistics
+
+\For{$t = 1$ to $R$} \Comment{Gossip rounds}
+    \State Print: ``--- Round $t$/$R$ ---''
+
+    \State \textbf{// PHASE 0: Rebuild topology if dynamic}
+    \If{$\text{is\_dynamic}$}
+        \State $\mathcal{T} \gets \text{BuildRandomDynamicTopology}(N, P[\text{neighbors}])$
+        \State Print: ``[Round $t$] Rebuilt dynamic topology''
+    \EndIf
+
+    \State \textbf{// PHASE 1: All clients train locally (parallel)}
+    \State $\mathcal{M} \gets \{\}$ \Comment{Metrics}
+    \For{$i = 1$ to $N$}
+        \State $(w_i^t, n_i, M_i) \gets C_i.\text{train\_local}(E)$
+        \State $\mathcal{M}[i] \gets M_i$
+        \State Print: ``Client $i$ | Epoch $E$/$E$ | Loss: $M_i[\text{loss}]$ | Acc: $M_i[\text{accuracy}]\%$''
+    \EndFor
+
+    \State \textbf{// PHASE 2: Snapshot all models (CRITICAL!)}
+    \State $\mathcal{S} \gets \{\}$ \Comment{Snapshot}
+    \For{$i = 1$ to $N$}
+        \State $\mathcal{S}[i] \gets \text{DeepCopy}(C_i.\text{model.state\_dict}())$
+    \EndFor
+
+    \State \textbf{// PHASE 3: Each client aggregates with neighbors (parallel)}
+    \For{$i = 1$ to $N$}
+        \State $\mathcal{N}_i \gets \mathcal{T}[i]$ \Comment{Get neighbors from topology}
+        \State $\mathcal{P} \gets \{\}$ \Comment{Peer updates for aggregation}
+
+        \State \textbf{// Add own model from snapshot}
+        \State $\mathcal{P} \gets \mathcal{P} \cup \{(w: \mathcal{S}[i], n: n_i)\}$
+
+        \State \textbf{// Add neighbor models from snapshot}
+        \For{$j \in \mathcal{N}_i$}
+            \State $\mathcal{P} \gets \mathcal{P} \cup \{(w: \mathcal{S}[j], n: n_j)\}$
+        \EndFor
+
+        \State \textbf{// Aggregate using FedAvg}
+        \State $w_i^{t+1} \gets \text{FedAvg}(\mathcal{P}, \text{weighted}=\text{True})$
+        \State $C_i.\text{model.load\_state\_dict}(w_i^{t+1})$
+    \EndFor
+
+    \State \textbf{// PHASE 4: Calculate training metrics}
+    \State $N_{\text{total}} \gets \sum_{i=1}^N n_i$
+    \State $\text{train\_loss}_t \gets \frac{1}{N_{\text{total}}} \sum_{i=1}^N n_i \cdot \mathcal{M}[i][\text{loss}]$
+    \State $\text{train\_acc}_t \gets \frac{1}{N_{\text{total}}} \sum_{i=1}^N n_i \cdot \mathcal{M}[i][\text{accuracy}]$
+
+    \State \textbf{// PHASE 5: Evaluate (average all client models)}
+    \State $\bar{w}_t \gets \text{AverageAllClientModels}(\mathcal{C})$
+    \State $(\text{test\_loss}_t, \text{test\_acc}_t) \gets \text{Evaluate}(\bar{w}_t, \mathcal{D}_{\text{test}})$
+
+    \State Print: ``[Round $t$]''
+    \State Print: ``  Train Loss: $\text{train\_loss}_t$ | Train Acc: $\text{train\_acc}_t\%$''
+    \State Print: ``  Test Loss: $\text{test\_loss}_t$ | Test Acc: $\text{test\_acc}_t\%$''
+
+    \State Log metrics
+\EndFor
+
+\State \Return $\{w_1^R, ..., w_N^R\}$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Averaging Client Models for Evaluation}
+
+\begin{algorithm}[H]
+\caption{Average All Client Models}
+\label{alg:average_clients}
+\begin{algorithmic}[1]
+\Require Clients $\mathcal{C} = \{C_1, ..., C_N\}$
+\Ensure Averaged model $\bar{w}$
+
+\State \textbf{// Collect all client models}
+\State $\mathcal{P} \gets \{\}$
+\For{$i = 1$ to $N$}
+    \State $w_i \gets C_i.\text{model.state\_dict}()$
+    \State $n_i \gets C_i.\text{get\_num\_samples}()$
+    \State $\mathcal{P} \gets \mathcal{P} \cup \{(w: w_i, n: n_i)\}$
+\EndFor
+
+\State \textbf{// Aggregate using FedAvg}
+\State $\bar{w} \gets \text{FedAvg}(\mathcal{P}, \text{weighted}=\text{True})$
+
+\State \textbf{// Create model with averaged weights}
+\State $\text{model\_avg} \gets \text{DeepCopy}(C_1.\text{model})$
+\State $\text{model\_avg}.\text{load\_state\_dict}(\bar{w})$
+
+\State \Return $\text{model\_avg}$
+
+\State
+\State \textbf{Why Average for Evaluation?}
+\State In gossip mode (except fully-connected), clients may have different models
+\State Averaging creates a "consensus" model comparable to centralized server's model
+\State Provides fair comparison across different topologies
+\end{algorithmic}
+\end{algorithm}
+
+\section{Per-Client Evaluation}
+
+While averaging client models provides a consensus view, it does not reflect the actual experience of individual clients. In real gossip networks, each client uses its own local model---no entity averages all models. Per-client evaluation addresses this gap.
+
+\subsection{Motivation}
+
+\begin{itemize}
+    \item \textbf{Real-world deployment}: In practice, users experience their local client's model, not an averaged version
+    \item \textbf{Fairness analysis}: Understanding if all clients achieve similar performance
+    \item \textbf{Non-IID impact}: With heterogeneous data, client performance can vary significantly
+    \item \textbf{Research insights}: Reveals whether gossip diffusion benefits all clients equally
+\end{itemize}
+
+\subsection{Per-Client Evaluation Algorithm}
+
+\begin{algorithm}[H]
+\caption{Per-Client Accuracy Evaluation}
+\label{alg:per_client_eval}
+\begin{algorithmic}[1]
+\Require Clients $\mathcal{C} = \{C_1, ..., C_N\}$, test dataset $\mathcal{D}_{\text{test}}$
+\Ensure Per-client statistics: mean, std, min, max, P90
+
+\State $\mathcal{A} \gets []$ \Comment{List of client accuracies}
+
+\For{each client $C_i \in \mathcal{C}$}
+    \If{$C_i.\text{model} = \text{None}$}
+        \State \textbf{continue} \Comment{Skip clients without models}
+    \EndIf
+
+    \If{stochastic mode \textbf{and} $C_i.\text{has\_trained} = \text{False}$}
+        \State \textbf{continue} \Comment{Skip clients that haven't trained yet}
+    \EndIf
+
+    \State \textbf{// Evaluate client's model on full test set}
+    \State $C_i.\text{model.eval}()$
+    \State $\text{correct} \gets 0$, $\text{total} \gets 0$
+
+    \For{$(\mathbf{x}, \mathbf{y}) \in \mathcal{D}_{\text{test}}$}
+        \State $\hat{\mathbf{y}} \gets C_i.\text{model}(\mathbf{x})$
+        \State $\text{pred} \gets \arg\max(\hat{\mathbf{y}}, \text{dim}=1)$
+        \State $\text{correct} \gets \text{correct} + \sum(\text{pred} == \mathbf{y})$
+        \State $\text{total} \gets \text{total} + |\mathbf{y}|$
+    \EndFor
+
+    \State $\text{acc}_i \gets 100 \times \text{correct} / \text{total}$
+    \State $\mathcal{A}.\text{append}(\text{acc}_i)$
+\EndFor
+
+\State \textbf{// Calculate statistics}
+\State $\mu \gets \text{mean}(\mathcal{A})$ \Comment{Average client accuracy}
+\State $\sigma \gets \text{std}(\mathcal{A})$ \Comment{Standard deviation}
+\State $\text{min} \gets \min(\mathcal{A})$ \Comment{Worst client}
+\State $\text{max} \gets \max(\mathcal{A})$ \Comment{Best client}
+\State $\text{P90} \gets \text{percentile}(\mathcal{A}, 90)$ \Comment{90th percentile}
+
+\State \Return $\{\mu, \sigma, \text{min}, \text{max}, \text{P90}, \mathcal{A}\}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Statistics Interpretation}
+
+\begin{table}[h]
+\centering
+\caption{Per-Client Statistics and Their Meaning}
+\label{tab:per_client_stats}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Statistic} & \textbf{Symbol} & \textbf{Interpretation} \\ \midrule
+Mean & $\mu$ & Average user experience across all clients \\
+Std Deviation & $\sigma$ & Fairness indicator (lower = more uniform) \\
+Minimum & min & Worst-case user experience \\
+Maximum & max & Best-case user experience \\
+90th Percentile & P90 & 90\% of clients achieve at least this accuracy \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Comparison: Averaged Model vs Per-Client Mean}
+
+\begin{itemize}
+    \item \textbf{IID Data}: Both metrics typically show similar values
+    \item \textbf{Non-IID Data}: Significant differences may appear
+    \begin{itemize}
+        \item Averaged model accuracy may be higher (knowledge fusion)
+        \item Per-client mean may be lower (individual models lack diversity)
+        \item Gap indicates benefit of gossip aggregation
+    \end{itemize}
+\end{itemize}
+
+\textbf{Example with Non-IID Class-Based (2 classes per client):}
+
+Each client only has 2 out of 10 classes in their local data:
+\begin{itemize}
+    \item Client trains to 99\% accuracy on its 2 classes
+    \item When tested on full test set (all 10 classes):
+    \begin{itemize}
+        \item Expected accuracy $\approx 20\%$ (can only recognize 2/10 classes)
+        \item This is \textbf{correct behavior}, not a bug
+    \end{itemize}
+    \item Averaged model: May achieve 60-80\% (fuses knowledge from all clients)
+    \item This gap shows the value of model aggregation
+\end{itemize}
+
+\subsection{Visualization: Client Accuracy Distribution Plot}
+
+The framework generates a plot showing how client accuracies evolve over rounds:
+
+\begin{itemize}
+    \item \textbf{Red solid line}: Averaged model accuracy (consensus)
+    \item \textbf{Blue dashed line}: Mean of per-client accuracies
+    \item \textbf{Magenta dotted line}: Minimum client accuracy (worst case)
+    \item \textbf{Green solid line}: Maximum client accuracy (best case)
+    \item \textbf{Cyan dashed line}: 90th percentile accuracy
+    \item \textbf{Gray shaded band}: Min-Max range
+    \item \textbf{Blue shaded band}: Mean $\pm$ standard deviation
+\end{itemize}
+
+\begin{lstlisting}[style=python, caption=Per-Client Evaluation Implementation]
+def evaluate_per_client(self) -> Dict[str, float]:
+    """
+    Evaluate each client's model individually on test set
+    and calculate statistics (mean, std, min, max, P90)
+    """
+    import numpy as np
+
+    if self.test_loader is None:
+        return {"mean": 0.0, "std": 0.0, "min": 0.0,
+                "max": 0.0, "p90": 0.0}
+
+    client_accuracies = []
+
+    for client in self.clients:
+        if client.model is None:
+            continue
+
+        # Skip clients that haven't trained (stochastic mode)
+        if self.stochastic_mode and not client.has_trained_model:
+            continue
+
+        client.model.eval()
+        total_correct = 0
+        total_samples = 0
+
+        with torch.no_grad():
+            for data, target in self.test_loader:
+                data = data.to(self.device)
+                target = target.to(self.device)
+
+                output = client.model(data)
+                pred = output.argmax(dim=1)
+                total_correct += pred.eq(target).sum().item()
+                total_samples += data.size(0)
+
+        accuracy = 100.0 * total_correct / total_samples
+        client_accuracies.append(accuracy)
+
+    # Calculate statistics
+    arr = np.array(client_accuracies)
+
+    return {
+        "mean": float(np.mean(arr)),
+        "std": float(np.std(arr)),
+        "min": float(np.min(arr)),
+        "max": float(np.max(arr)),
+        "p90": float(np.percentile(arr, 90)),
+        "individual_accuracies": client_accuracies
+    }
+\end{lstlisting}
+
+\subsection{Output Example}
+
+During training, per-client statistics are logged each round:
+
+\begin{verbatim}
+[Round 10]
+  Train Loss: 0.0049 | Train Acc: 99.89%
+  Test Loss: 1.5100 | Test Acc: 56.86%
+  Client Accuracies: Mean=24.93%, Std=9.27%, Min=18.73%,
+                     Max=49.33%, P90=36.20%
+  Actions: Train=4, Aggregate=3, Idle=3
+  Energy: Total=5900.00, Avg/Client=590.00
+\end{verbatim}
+
+\textbf{Interpretation:}
+\begin{itemize}
+    \item Averaged model: 56.86\% (consensus knowledge)
+    \item Mean client: 24.93\% (individual experience)
+    \item Gap of 31.93\% shows significant benefit of model averaging
+    \item High std (9.27\%) indicates uneven client performance
+    \item Max (49.33\%) shows best client learned more diverse features
+\end{itemize}
+
+\section{Straggler Analysis}
+
+The gap between P90 and the overall mean accuracy often reveals that a small number of underperforming clients (``stragglers'') drag down the average significantly. The straggler analysis identifies these clients and compares their participation statistics with top-performing clients to determine the root cause.
+
+\subsection{What is a Straggler?}
+
+A straggler is any client whose individual test accuracy falls \textbf{below the P90 threshold}. With 10 clients, P90 means the accuracy at the 90th percentile---so roughly 1 client (the bottom 10\%) is classified as a straggler. In larger networks, this bottom 10\% may contain more clients.
+
+\subsection{Straggler Analysis Algorithm}
+
+\begin{algorithm}[H]
+\caption{Straggler Analysis}
+\label{alg:straggler_analysis}
+\begin{algorithmic}[1]
+\Require Clients $\mathcal{C}$, test dataset $\mathcal{D}_{\text{test}}$, percentile threshold $p$ (default 90)
+\Ensure Straggler report
+
+\For{each client $C_i \in \mathcal{C}$ with trained model}
+    \State $a_i \gets$ evaluate $C_i$ on $\mathcal{D}_{\text{test}}$ \Comment{Per-client accuracy}
+    \State Record $C_i$: accuracy $a_i$, train\_count, aggregate\_count, idle\_count, classes
+\EndFor
+
+\State $\tau \gets \text{Percentile}(\{a_1, \ldots, a_N\}, p)$ \Comment{P90 threshold}
+
+\State $\mathcal{S} \gets \{C_i \mid a_i < \tau\}$ \Comment{Stragglers}
+\State $\mathcal{T} \gets \{C_i \mid a_i \geq \tau\}$ \Comment{Top performers}
+
+\For{each group $G \in \{\mathcal{S}, \mathcal{T}\}$}
+    \State Compute: avg accuracy, avg train\_count, avg agg\_count, avg idle\_count
+\EndFor
+
+\State Compare group statistics and identify root causes:
+\State \quad - Training deficit: stragglers trained significantly fewer times
+\State \quad - Aggregation deficit: stragglers aggregated less frequently
+\State \quad - Idle excess: stragglers spent more rounds idle
+\State \quad - Class distribution: certain class combinations may generalize poorly
+
+\State \Return Group statistics, per-client details, insights
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Output Example}
+
+At the end of gossip training, the straggler analysis is printed automatically:
+
+\begin{verbatim}
+======================================================================
+STRAGGLER ANALYSIS (Clients Below P90)
+======================================================================
+P90 Accuracy Threshold: 85.50%
+
+STRAGGLERS (1 clients below P90):
+----------------------------------------------------------------------
+  Client  7: Acc=19.99%, Train=15, Agg=12, Idle=23, Classes=[3,8]
+
+TOP PERFORMERS (9 clients at/above P90):
+----------------------------------------------------------------------
+  Client  2: Acc=90.69%, Train=22, Agg=18, Idle=10, Classes=[0,1]
+  Client  6: Acc=88.38%, Train=18, Agg=17, Idle=15, Classes=[4,9]
+  ...
+
+COMPARISON:
+----------------------------------------------------------------------
+Metric                        Stragglers  Top Performers     Difference
+----------------------------------------------------------------------
+Avg Accuracy (%)                  19.9           75.3            +55.4
+Avg Train Count                   15.0           20.0             +5.0
+Avg Aggregate Count               12.0           16.5             +4.5
+Avg Idle Count                    23.0           13.5             -9.5
+Avg Total Activity                27.0           36.5             +9.5
+======================================================================
+
+INSIGHTS:
+----------------------------------------------------------------------
+  - Stragglers trained 5.0 fewer times on average
+  - Stragglers aggregated 4.5 fewer times on average
+  - Stragglers were idle 9.5 more times on average
+======================================================================
+\end{verbatim}
+
+\subsection{Interpreting the Results}
+
+The analysis reveals potential causes for straggling:
+
+\begin{table}[h]
+\centering
+\caption{Straggler Root Cause Diagnosis}
+\label{tab:straggler_diagnosis}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Observation} & \textbf{Likely Cause} & \textbf{Potential Remedy} \\ \midrule
+Lower train count & Insufficient local learning & Increase \texttt{train\_prob} \\
+Lower aggregate count & Less knowledge diffusion & Increase \texttt{aggregate\_prob} \\
+Higher idle count & Too much inactivity & Decrease \texttt{idle\_prob} \\
+Similar activity, low accuracy & Class distribution issue & Use Dirichlet instead of class-based \\
+Classes unique to stragglers & Hard-to-generalize classes & Increase \texttt{classes\_per\_client} \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Key insight:} In Non-IID class-based settings with 2 classes per client, a client that only trains on its own data will achieve $\sim$20\% accuracy on the full 10-class test set. The straggler analysis helps determine whether low accuracy is due to \textbf{insufficient participation} (train/aggregate counts) or \textbf{inherent data heterogeneity} (class assignment).
+
+\section{Why Snapshot is Critical}
+
+\textbf{Without Snapshot (INCORRECT):}
+
+\begin{lstlisting}[style=python, caption=Without Snapshot - Causes Cascading Updates]
+# PHASE 1: Training
+for client in clients:
+    client.train_local()
+
+# PHASE 2: Aggregation WITHOUT snapshot (WRONG!)
+for client in clients:
+    neighbors = topology[client.id]
+    peer_models = [client.model]  # own model
+
+    for neighbor_id in neighbors:
+        peer_models.append(clients[neighbor_id].model)  # (*@\textcolor{red}{PROBLEM!}@*)
+
+    aggregated = FedAvg(peer_models)
+    client.model = aggregated  # (*@\textcolor{red}{Updates immediately!}@*)
+
+# Result: Cascading updates - inconsistent aggregation!
+# Client 0 aggregates first, updates its model
+# Client 1 aggregates next using Client 0's UPDATED model (wrong!)
+# Client 2 aggregates using Client 0 and 1's UPDATED models (wrong!)
+\end{lstlisting}
+
+\textbf{With Snapshot (CORRECT):}
+
+\begin{lstlisting}[style=python, caption=With Snapshot - Consistent Aggregation]
+# PHASE 1: Training
+for client in clients:
+    client.train_local()
+
+# PHASE 2: Snapshot (CRITICAL!)
+snapshot = {}
+for client in clients:
+    snapshot[client.id] = deepcopy(client.model)  # Freeze state
+
+# PHASE 3: Aggregation with snapshot (CORRECT!)
+for client in clients:
+    neighbors = topology[client.id]
+    peer_models = [snapshot[client.id]]  # own model from snapshot
+
+    for neighbor_id in neighbors:
+        peer_models.append(snapshot[neighbor_id])  # (*@\textcolor{green}{From snapshot!}@*)
+
+    aggregated = FedAvg(peer_models)
+    client.model = aggregated  # Updates don't affect others
+
+# Result: Consistent aggregation - all use same snapshot!
+\end{lstlisting}
+
+\chapter{Stochastic Gossip Protocol}
+
+\section{Energy Cost Model}
+
+\begin{equation}
+E_{\text{total}} = \sum_{i=1}^N \left( n_{\text{train}}^i \times C_{\text{train}} + n_{\text{aggregate}}^i \times C_{\text{aggregate}} \right)
+\end{equation}
+
+where:
+\begin{itemize}
+    \item $n_{\text{train}}^i$ = number of training operations for client $i$
+    \item $n_{\text{aggregate}}^i$ = number of aggregation operations for client $i$
+    \item $C_{\text{train}} = 100$ (energy cost per training operation)
+    \item $C_{\text{aggregate}} = 5$ (energy cost per aggregation operation)
+    \item Idle operations have zero cost
+\end{itemize}
+
+\textbf{Rationale for 20:1 ratio:}
+\begin{itemize}
+    \item Training: Full forward pass + backward pass (backpropagation) + weight updates
+    \item Aggregation: Simple weight averaging (no gradients, no backpropagation)
+\end{itemize}
+
+\section{Action Probability Distribution}
+
+\begin{equation}
+P(\text{action}) = \begin{cases}
+P(\text{train}) = p_t = 0.4 \\
+P(\text{aggregate}) = p_a = 0.3 \\
+P(\text{idle}) = p_i = 0.3
+\end{cases}
+\end{equation}
+
+Subject to constraint: $p_t + p_a + p_i = 1.0$
+
+\subsection{Probability Normalization}
+
+\textbf{Initial Rounds ($t \leq R_0$):} Only TRAIN or IDLE allowed
+
+\begin{align}
+p_t' &= \frac{p_t}{p_t + p_i} = \frac{0.4}{0.4 + 0.3} \approx 0.571 \\
+p_i' &= \frac{p_i}{p_t + p_i} = \frac{0.3}{0.4 + 0.3} \approx 0.429
+\end{align}
+
+\textbf{Later Rounds ($t > R_0$) with $\text{has\_trained} = \text{False}$:} Only TRAIN or IDLE
+
+Same normalization as above.
+
+\textbf{Later Rounds with $\text{has\_trained} = \text{True}$:} All three actions
+
+Use original probabilities: $(p_t, p_a, p_i) = (0.4, 0.3, 0.3)$
+
+\section{Complete Stochastic Gossip Algorithm}
+
+\begin{algorithm}[H]
+\caption{Stochastic Gossip Learning with Energy Tracking}
+\label{alg:stochastic_gossip}
+\begin{algorithmic}[1]
+\Require Clients $\mathcal{C}$, topology $\mathcal{T}$, rounds $R$, epochs $E$, probabilities $(p_t, p_a, p_i)$
+\Require Initial train-only rounds $R_0 = 3$, energy costs $(C_t = 100, C_a = 5)$
+\Ensure Trained models $\{w_1^R, ..., w_N^R\}$, energy statistics $\mathcal{E}$
+
+\State Initialize: $w_i^0 \gets w_0$ for all $i$, energy counters $(n_t^i, n_a^i, n_i^i) \gets (0,0,0)$
+\State Initialize: $\text{has\_trained}_i \gets \text{False}$ for all $i$
+
+\For{$t = 1$ to $R$}
+    \If{topology is dynamic}
+        \State Rebuild $\mathcal{T}$
+    \EndIf
+
+    \State \textbf{Phase 1: Stochastic Action Selection}
+    \For{each client $C_i \in \mathcal{C}$}
+        \If{$t \leq R_0$} \Comment{Initial rounds: train or idle only}
+            \State $a_i \gets \text{RandomChoice}(\{\text{train}, \text{idle}\}, \text{weights}=[p_t/(p_t+p_i), p_i/(p_t+p_i)])$
+        \Else
+            \If{$\text{has\_trained}_i = \text{False}$} \Comment{Must train before aggregating}
+                \State $a_i \gets \text{RandomChoice}(\{\text{train}, \text{idle}\}, \text{weights}=[p_t/(p_t+p_i), p_i/(p_t+p_i)])$
+            \Else \Comment{All three actions available}
+                \State $a_i \gets \text{RandomChoice}(\{\text{train}, \text{aggregate}, \text{idle}\}, \text{weights}=[p_t, p_a, p_i])$
+            \EndIf
+        \EndIf
+    \EndFor
+
+    \State \textbf{Phase 2: Execute Training}
+    \For{each client $C_i$ where $a_i = \text{train}$}
+        \For{$e = 1$ to $E$}
+            \State $w_i^t \gets w_i^t - \eta \nabla L_i(w_i^t)$
+        \EndFor
+        \State $n_t^i \gets n_t^i + 1$ \Comment{Increment train counter}
+        \State $\text{has\_trained}_i \gets \text{True}$
+    \EndFor
+
+    \For{each client $C_i$ where $a_i = \text{idle}$}
+        \State $n_i^i \gets n_i^i + 1$ \Comment{Increment idle counter}
+    \EndFor
+
+    \State \textbf{Phase 3: Snapshot Models}
+    \State $\mathcal{S} \gets \{w_j^t | \text{has\_trained}_j = \text{True}\}$
+
+    \State \textbf{Phase 4: Execute Aggregation}
+    \For{each client $C_i$ where $a_i = \text{aggregate}$ \textbf{and} $\text{has\_trained}_i = \text{True}$}
+        \State $\mathcal{P}_i \gets \{w_j^t \in \mathcal{S} | j = i \text{ or } j \in \mathcal{N}_i\}$
+        \If{$|\mathcal{P}_i| \geq 2$} \Comment{Need at least own + 1 neighbor}
+            \State $w_i^{t+1} \gets \text{FedAvg}(\mathcal{P}_i)$
+            \State $n_a^i \gets n_a^i + 1$ \Comment{Increment aggregate counter}
+        \EndIf
+    \EndFor
+
+    \State \textbf{Phase 5: Evaluate \& Calculate Energy}
+    \State Evaluate: $\bar{w}^{t+1} = \frac{1}{N}\sum_{i=1}^N w_i^{t+1}$ on test set
+    \State $E_{\text{total}}^t \gets \sum_{i=1}^N (n_t^i \times C_t + n_a^i \times C_a)$
+    \State Log metrics: $(acc^t, loss^t, E_{\text{total}}^t)$
+\EndFor
+
+\State \textbf{Compute Final Energy Statistics:}
+\State $\mathcal{E} \gets \{E_{\text{total}} = \sum_i (n_t^i \times C_t + n_a^i \times C_a), \text{avg/client}, \text{per-client breakdown}\}$
+\State \Return $\{w_1^R, ..., w_N^R\}, \mathcal{E}$
+\end{algorithmic}
+\end{algorithm}
+
+\newpage
+\section{Stochastic Action Selection (Detailed)}
+
+\begin{algorithm}[H]
+\caption{Stochastic Action Selection}
+\label{alg:action_selection}
+\begin{algorithmic}[1]
+\Require Client $C_i$, round $t$, initial rounds $R_0$, probabilities $(p_t, p_a, p_i)$
+\Ensure Action $a_i \in \{\text{train}, \text{aggregate}, \text{idle}\}$
+
+\If{$t \leq R_0$} \Comment{Initial rounds constraint}
+    \State $p_{\text{norm\_train}} \gets p_t / (p_t + p_i)$
+    \State $p_{\text{norm\_idle}} \gets p_i / (p_t + p_i)$
+    \State $a_i \gets \text{RandomChoice}([\text{train}, \text{idle}], [p_{\text{norm\_train}}, p_{\text{norm\_idle}}])$
+    \State \Return $a_i$
+\EndIf
+
+\If{$\text{has\_trained}_i = \text{False}$} \Comment{Aggregation safety constraint}
+    \State $p_{\text{norm\_train}} \gets p_t / (p_t + p_i)$
+    \State $p_{\text{norm\_idle}} \gets p_i / (p_t + p_i)$
+    \State $a_i \gets \text{RandomChoice}([\text{train}, \text{idle}], [p_{\text{norm\_train}}, p_{\text{norm\_idle}}])$
+    \State \Return $a_i$
+\EndIf
+
+\State \Comment{All constraints satisfied: all three actions available}
+\State $a_i \gets \text{RandomChoice}([\text{train}, \text{aggregate}, \text{idle}], [p_t, p_a, p_i])$
+\State \Return $a_i$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Energy Statistics Calculation}
+
+\begin{algorithm}[H]
+\caption{Calculate Energy Statistics}
+\label{alg:energy_stats}
+\begin{algorithmic}[1]
+\Require Clients $\mathcal{C}$, energy costs $(C_t, C_a)$
+\Ensure Energy statistics $\mathcal{E}$
+
+\State Initialize: $N_t^{\text{total}} \gets 0$, $N_a^{\text{total}} \gets 0$, $N_i^{\text{total}} \gets 0$, $E^{\text{total}} \gets 0$
+
+\For{each client $C_i \in \mathcal{C}$}
+    \State $E_i^{\text{train}} \gets n_t^i \times C_t$
+    \State $E_i^{\text{aggregate}} \gets n_a^i \times C_a$
+    \State $E_i^{\text{total}} \gets E_i^{\text{train}} + E_i^{\text{aggregate}}$
+
+    \State $N_t^{\text{total}} \gets N_t^{\text{total}} + n_t^i$
+    \State $N_a^{\text{total}} \gets N_a^{\text{total}} + n_a^i$
+    \State $N_i^{\text{total}} \gets N_i^{\text{total}} + n_i^i$
+    \State $E^{\text{total}} \gets E^{\text{total}} + E_i^{\text{total}}$
+\EndFor
+
+\State $E^{\text{avg}} \gets E^{\text{total}} / |\mathcal{C}|$
+
+\State $\mathcal{E} \gets \{$
+\State \quad $\text{total\_train\_count}: N_t^{\text{total}},$
+\State \quad $\text{total\_aggregate\_count}: N_a^{\text{total}},$
+\State \quad $\text{total\_idle\_count}: N_i^{\text{total}},$
+\State \quad $\text{total\_energy}: E^{\text{total}},$
+\State \quad $\text{avg\_energy\_per\_client}: E^{\text{avg}}$
+\State $\}$
+
+\State \Return $\mathcal{E}$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Python Implementation}
+
+\begin{lstlisting}[style=python, caption=Stochastic Gossip Core Implementation]
+def run_stochastic_gossip_round(self, round_num, local_epochs):
+    """Execute one round of stochastic gossip protocol"""
+
+    # Phase 0: Rebuild topology if dynamic
+    if self.topology_type == "random_dynamic":
+        self.topology = self._build_random_dynamic_topology()
+
+    # Phase 1: Stochastic action selection
+    actions = self._select_stochastic_actions(round_num)
+
+    # Count actions for logging
+    train_count = sum(1 for a in actions.values() if a == "train")
+    agg_count = sum(1 for a in actions.values() if a == "aggregate")
+    idle_count = sum(1 for a in actions.values() if a == "idle")
+
+    # Phase 2: Execute training
+    client_metrics = []
+    for client_id, client in enumerate(self.clients):
+        if actions[client_id] == "train":
+            weights, num_samples, metrics = client.train_local(
+                epochs=local_epochs,
+                verbose=False
+            )
+            client_metrics.append((client_id, metrics))
+            client.increment_train_count()
+
+        elif actions[client_id] == "idle":
+            client.increment_idle_count()
+
+    # Phase 3: Snapshot all models
+    client_models = {}
+    for client_id, client in enumerate(self.clients):
+        if client.has_trained_model:
+            client_models[client_id] = deepcopy(
+                client.model.state_dict()
+            )
+
+    # Phase 4: Execute aggregation
+    for client_id, client in enumerate(self.clients):
+        if (actions[client_id] == "aggregate" and
+            client.has_trained_model):
+
+            neighbor_ids = self.topology[client_id]
+            peer_updates = []
+
+            # Add own model
+            if client_id in client_models:
+                peer_updates.append({
+                    'weights': client_models[client_id],
+                    'num_samples': client.get_num_samples()
+                })
+
+            # Add neighbor models
+            for neighbor_id in neighbor_ids:
+                if neighbor_id in client_models:
+                    peer_updates.append({
+                        'weights': client_models[neighbor_id],
+                        'num_samples': self.clients[neighbor_id]
+                                           .get_num_samples()
+                    })
+
+            # Aggregate if sufficient models
+            if len(peer_updates) >= 2:
+                aggregated_weights = self.aggregation_fn(
+                    peer_updates,
+                    weighted=True
+                )
+                client.model.load_state_dict(aggregated_weights)
+                client.increment_aggregate_count()
+
+    # Phase 5: Calculate energy
+    energy_stats = self._calculate_energy_stats()
+
+    return {
+        'train_count': train_count,
+        'aggregate_count': agg_count,
+        'idle_count': idle_count,
+        'energy': energy_stats
+    }
+\end{lstlisting}
+
+\section{Weighted Aggregation}
+
+In stochastic gossip, not all neighbors are equally valuable sources of knowledge. A neighbor that trained recently and frequently has more up-to-date information than one that has been idle for many rounds. \textbf{Weighted aggregation} addresses this by assigning different weights to neighbors based on their activity and freshness.
+
+\subsection{Weight Calculation}
+
+For each neighbor $j$ of client $i$ performing aggregation at round $r$:
+
+\textbf{Staleness:}
+\[
+s_j = r - r_j^{\text{last\_active}}
+\]
+where $r_j^{\text{last\_active}}$ is the round when neighbor $j$ last trained or aggregated.
+
+\textbf{Freshness Factor:}
+\begin{itemize}
+    \item Linear decay: $f_j = \frac{1}{1 + s_j}$
+    \item Exponential decay: $f_j = \gamma^{s_j}$ where $\gamma = 0.5$
+\end{itemize}
+
+\textbf{Experience Factor:}
+\[
+e_j = \frac{n_j^{\text{train}}}{\max_k(n_k^{\text{train}})}
+\]
+where $n_j^{\text{train}}$ is the total training count of neighbor $j$.
+
+\textbf{Combined Weight:}
+\[
+w_j^{\text{raw}} = \alpha \cdot f_j + (1 - \alpha) \cdot e_j
+\]
+where $\alpha \in [0, 1]$ controls the balance (default $\alpha = 0.7$ favors freshness).
+
+\textbf{Normalized Weight:}
+\[
+w_j = \frac{w_j^{\text{raw}}}{\sum_k w_k^{\text{raw}}}
+\]
+
+\subsection{Weighted Aggregation Algorithm}
+
+\begin{algorithm}[H]
+\caption{Freshness-Activity Weighted Aggregation}
+\label{alg:weighted_aggregation}
+\begin{algorithmic}[1]
+\Require Client $i$, neighbor IDs $\mathcal{N}_i$, current round $r$, freshness weight $\alpha$
+\Ensure Aggregated model weights
+
+\State $\mathcal{A} \gets \{i\} \cup \mathcal{N}_i$ \Comment{All participants including self}
+\State $n_{\max} \gets \max_{j \in \mathcal{A}} \text{train\_count}_j$
+
+\For{each $j \in \mathcal{A}$}
+    \If{client $j$ has trained model}
+        \State $s_j \gets r - \text{last\_active\_round}_j$
+        \State $f_j \gets 1 / (1 + s_j)$ \Comment{Freshness (linear decay)}
+        \State $e_j \gets \text{train\_count}_j / n_{\max}$ \Comment{Experience}
+        \State $w_j^{\text{raw}} \gets \alpha \cdot f_j + (1 - \alpha) \cdot e_j$
+    \Else
+        \State $w_j^{\text{raw}} \gets 0$
+    \EndIf
+\EndFor
+
+\State $W_{\text{total}} \gets \sum_{j \in \mathcal{A}} w_j^{\text{raw}}$
+\For{each $j \in \mathcal{A}$}
+    \State $w_j \gets w_j^{\text{raw}} / W_{\text{total}}$ \Comment{Normalize}
+\EndFor
+
+\State $\theta^{\text{agg}} \gets \sum_{j \in \mathcal{A}} w_j \cdot \theta_j$ \Comment{Weighted average}
+
+\State \Return $\theta^{\text{agg}}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Configuration}
+
+Enable weighted aggregation in \texttt{config.yaml}:
+
+\begin{lstlisting}[style=yaml]
+gossip:
+  stochastic:
+    aggregation_weighting: "freshness_activity"  # "equal" or "freshness_activity"
+    freshness_alpha: 0.7                         # 0-1, higher = more freshness weight
+    staleness_decay: "linear"                    # "linear" or "exponential"
+\end{lstlisting}
+
+\subsection{Example Weight Calculation}
+
+Round 15, Client A aggregates with neighbors B, C, D:
+
+\begin{table}[h]
+\centering
+\caption{Example Weight Calculation ($\alpha = 0.7$)}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Neighbor} & \textbf{Last Active} & \textbf{Staleness} & \textbf{Train Count} & \textbf{Freshness} & \textbf{Experience} & \textbf{Raw} & \textbf{Normalized} \\ \midrule
+B & 15 & 0 & 10 & 1.00 & 1.00 & 1.00 & 0.48 \\
+C & 12 & 3 & 5 & 0.25 & 0.50 & 0.33 & 0.16 \\
+D & 14 & 1 & 8 & 0.50 & 0.80 & 0.59 & 0.28 \\
+A (self) & 10 & 5 & 6 & 0.17 & 0.60 & 0.30 & 0.14 \\ \bottomrule
+\end{tabular}
+\end{table}
+
+Client B (just trained, most experienced) receives the highest weight. Client C (stale, less experienced) receives the lowest weight.
+
+\section{Convergence-Aware Adaptive Probabilities}
+
+In standard stochastic gossip, all clients use the same fixed probabilities for train/aggregate/idle actions. However, clients converge at different rates depending on their local data. A client that has already converged on its local data gains little from continued local training---it should instead focus on \textbf{aggregation} to spread its knowledge and absorb knowledge from others.
+
+\textbf{Convergence-Aware Adaptive Probabilities} adjusts each client's action probabilities individually based on its local training loss trajectory.
+
+\subsection{Convergence Detection}
+
+Each client tracks its training loss after every training round. A sliding window of the last $W$ losses is used to measure relative improvement:
+
+\[
+\text{relative\_improvement} = \frac{L_{\text{first}} - L_{\text{last}}}{L_{\text{first}}}
+\]
+
+where $L_{\text{first}}$ and $L_{\text{last}}$ are the first and last losses in the window.
+
+\subsection{Convergence Phases}
+
+Based on the relative improvement and a threshold $\tau$, each client is classified into one of three phases:
+
+\begin{table}[h]
+\centering
+\caption{Convergence Phases and Default Probabilities}
+\label{tab:convergence_phases}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Phase} & \textbf{Condition} & \textbf{Train Prob} & \textbf{Aggregate Prob} & \textbf{Idle Prob} \\ \midrule
+Learning & improvement $> 2\tau$ & 0.50 & 0.20 & 0.30 \\
+Transitioning & $\tau <$ improvement $\leq 2\tau$ & 0.30 & 0.40 & 0.30 \\
+Converged & improvement $\leq \tau$ & 0.15 & 0.55 & 0.30 \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Key design decisions:}
+\begin{itemize}
+    \item \textbf{One-directional shift:} Probabilities only shift from training toward aggregation. We never increase training probability when loss gets worse (e.g., after aggregation), as that would risk catastrophic forgetting in Non-IID settings.
+    \item \textbf{Minimum training probability:} Even converged clients maintain 15\% training probability to prevent model staleness.
+    \item \textbf{Constant idle probability:} Idle probability remains fixed at 30\% across all phases for consistent energy savings.
+    \item \textbf{Initial rounds exempt:} During the initial train-only rounds, adaptive probabilities are not applied.
+\end{itemize}
+
+\subsection{Adaptive Probability Algorithm}
+
+\begin{algorithm}[H]
+\caption{Convergence-Aware Adaptive Probability Selection}
+\label{alg:adaptive_probabilities}
+\begin{algorithmic}[1]
+\Require Client $i$, round $r$, window size $W$, threshold $\tau$
+\Ensure Action $a_i \in \{\text{train}, \text{aggregate}, \text{idle}\}$
+
+\If{$r \leq r_{\text{initial}}$ or client $i$ has not trained}
+    \State Use default probabilities (train or idle only)
+\Else
+    \State $\mathbf{L}_i \gets$ last $W$ training losses of client $i$
+    \If{$|\mathbf{L}_i| < W$}
+        \State phase $\gets$ ``learning'' \Comment{Not enough history}
+    \Else
+        \State improvement $\gets (L_{\text{first}} - L_{\text{last}}) / L_{\text{first}}$
+        \If{improvement $> 2\tau$}
+            \State phase $\gets$ ``learning''
+        \ElsIf{improvement $> \tau$}
+            \State phase $\gets$ ``transitioning''
+        \Else
+            \State phase $\gets$ ``converged''
+        \EndIf
+    \EndIf
+    \State $(p_t, p_a, p_d) \gets \text{PhaseProbabilities}[\text{phase}]$
+\EndIf
+
+\State $a_i \sim \text{Categorical}(p_t, p_a, p_d)$
+\State \Return $a_i$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Configuration}
+
+Enable adaptive probabilities in \texttt{config.yaml}:
+
+\begin{lstlisting}[style=yaml]
+gossip:
+  stochastic:
+    adaptive_probabilities: true
+    adaptive_window_size: 5
+    adaptive_improvement_threshold: 0.01
+    # Per-phase probabilities [train, aggregate, idle]
+    adaptive_learning_probs: [0.5, 0.2, 0.3]
+    adaptive_transitioning_probs: [0.3, 0.4, 0.3]
+    adaptive_converged_probs: [0.15, 0.55, 0.3]
+\end{lstlisting}
+
+\subsection{Expected Behavior}
+
+During a typical simulation with Non-IID data:
+
+\begin{enumerate}
+    \item \textbf{Early rounds (1--10):} Most clients are in the ``learning'' phase, training frequently on their local 2-class data. Loss decreases rapidly.
+    \item \textbf{Mid rounds (10--25):} Clients begin transitioning. Those with simpler local distributions converge first and shift to aggregation, helping spread knowledge.
+    \item \textbf{Late rounds (25--50):} Most clients are ``converged'' on local data. The network becomes aggregation-heavy, with models actively exchanging and mixing knowledge from different classes.
+\end{enumerate}
+
+This creates a natural two-phase dynamic: first learn locally, then spread knowledge globally---without requiring any centralized coordination.
+
+% ============================================================================
+\chapter{Experimental Workflows}
+% ============================================================================
+
+\section{Workflow 1: Energy Efficiency Comparison}
+
+\textbf{Objective:} Compare energy consumption between traditional gossip and stochastic gossip.
+
+\textbf{Setup:}
+\begin{itemize}
+    \item Dataset: MNIST
+    \item Clients: 10
+    \item Rounds: 50
+    \item Local epochs: 5
+    \item Topology: random\_dynamic (3 neighbors/round)
+    \item Data: IID partitioning
+\end{itemize}
+
+\textbf{Experiments:}
+
+\begin{enumerate}
+    \item \textbf{Baseline - Traditional Gossip (sync mode)}
+    \begin{itemize}
+        \item All clients train every round
+        \item Expected operations: $10 \times 50 = 500$ training ops
+        \item Expected energy: $500 \times 100 = 50,000$ units
+    \end{itemize}
+
+    \item \textbf{Stochastic Gossip (40\% train, 30\% agg, 30\% idle)}
+    \begin{itemize}
+        \item train\_prob = 0.4, aggregate\_prob = 0.3, idle\_prob = 0.3
+        \item Expected: $\sim$200 train ops, $\sim$150 agg ops, $\sim$150 idle ops
+        \item Expected energy: $(200 \times 100) + (150 \times 5) = 20,750$ units
+        \item Expected savings: 58.5\%
+    \end{itemize}
+
+    \item \textbf{High Efficiency (20\% train, 50\% agg, 30\% idle)}
+    \begin{itemize}
+        \item train\_prob = 0.2, aggregate\_prob = 0.5, idle\_prob = 0.3
+        \item Expected: $\sim$100 train ops, $\sim$250 agg ops
+        \item Expected energy: $(100 \times 100) + (250 \times 5) = 11,250$ units
+        \item Expected savings: 77.5\%
+        \item Research question: Does accuracy degrade?
+    \end{itemize}
+
+    \item \textbf{Aggressive Training (60\% train, 20\% agg, 20\% idle)}
+    \begin{itemize}
+        \item train\_prob = 0.6, aggregate\_prob = 0.2, idle\_prob = 0.2
+        \item Expected: $\sim$300 train ops
+        \item Expected energy: Higher than baseline stochastic
+        \item Research question: Does faster convergence justify cost?
+    \end{itemize}
+\end{enumerate}
+
+\textbf{Analysis Metrics:}
+\begin{itemize}
+    \item Final test accuracy
+    \item Convergence speed (rounds to reach 95\% accuracy)
+    \item Total energy consumption
+    \item Energy efficiency ratio: accuracy gain per energy unit
+\end{itemize}
+
+\section{Workflow 2: Topology Impact on Stochastic Gossip}
+
+\textbf{Objective:} Understand how network topology affects energy-efficient stochastic gossip.
+
+\textbf{Fixed Parameters:}
+\begin{itemize}
+    \item Mode: gossip with stochastic sync\_mode
+    \item train\_prob = 0.4, aggregate\_prob = 0.3, idle\_prob = 0.3
+    \item Rounds: 50, Local epochs: 5
+    \item Data: IID partitioning
+\end{itemize}
+
+\textbf{Topology Variations:}
+
+\begin{enumerate}
+    \item \textbf{Fully-Connected}
+    \begin{itemize}
+        \item Each aggregation includes all 9 neighbors
+        \item Maximum knowledge sharing per aggregation
+        \item Expected: Fastest convergence, highest communication cost
+    \end{itemize}
+
+    \item \textbf{Ring (neighbors=2)}
+    \begin{itemize}
+        \item Each aggregation includes 4 neighbors (2 on each side)
+        \item Slower knowledge propagation
+        \item Expected: Slower convergence, lower communication cost
+    \end{itemize}
+
+    \item \textbf{Random-Fixed (neighbors=3)}
+    \begin{itemize}
+        \item Each aggregation includes 3 fixed random neighbors
+        \item Balanced approach
+        \item Expected: Medium convergence, medium communication
+    \end{itemize}
+
+    \item \textbf{Random-Dynamic (neighbors=3)}
+    \begin{itemize}
+        \item Each aggregation includes 3 neighbors (changes each round)
+        \item More exploration, better robustness
+        \item Expected: Similar to random-fixed but more robust
+    \end{itemize}
+
+    \item \textbf{Star (hub=0)}
+    \begin{itemize}
+        \item Hub aggregates with all clients, others aggregate with hub only
+        \item Centralized knowledge diffusion
+        \item Expected: Fast convergence, hub bottleneck
+    \end{itemize}
+\end{enumerate}
+
+\textbf{Research Questions:}
+\begin{itemize}
+    \item Which topology achieves best accuracy with same energy budget?
+    \item Does topology affect optimal probability distribution?
+    \item Is sparse topology viable for energy-efficient FL?
+\end{itemize}
+
+\section{Workflow 3: Non-IID Data with Stochastic Gossip}
+
+\textbf{Objective:} Test stochastic gossip robustness on heterogeneous data.
+
+\textbf{Data Partitioning Variations:}
+
+\begin{enumerate}
+    \item \textbf{IID (baseline)}
+    \begin{itemize}
+        \item data.iid = true
+        \item Uniform class distribution across clients
+    \end{itemize}
+
+    \item \textbf{Class-Based Non-IID (2 classes/client)}
+    \begin{itemize}
+        \item data.iid = false
+        \item data.non\_iid\_strategy = "class\_based"
+        \item data.classes\_per\_client = 2
+        \item Each client sees only 2 digit classes
+    \end{itemize}
+
+    \item \textbf{Dirichlet Non-IID ($\alpha=0.5$)}
+    \begin{itemize}
+        \item data.non\_iid\_strategy = "dirichlet"
+        \item data.alpha = 0.5 (high heterogeneity)
+        \item Realistic skewed distribution
+    \end{itemize}
+\end{enumerate}
+
+\textbf{Fixed Configuration:}
+\begin{itemize}
+    \item Stochastic gossip: 40\% train, 30\% agg, 30\% idle
+    \item Topology: random\_dynamic
+\end{itemize}
+
+\textbf{Research Questions:}
+\begin{itemize}
+    \item Does stochastic gossip maintain accuracy on Non-IID data?
+    \item Does gossip diffusion mitigate Non-IID challenges?
+    \item Should probability distribution adapt to data heterogeneity?
+\end{itemize}
+
+% ============================================================================
+\chapter{Configuration and Implementation Details}
+% ============================================================================
+
+\section{YAML Configuration File}
+
+\begin{lstlisting}[style=yaml, caption=config.yaml for Stochastic Gossip]
+# ========================================
+# SIMULATION MODE
+# ========================================
+mode: "gossip"  # Options: "centralized", "gossip"
+
+# ========================================
+# TRAINING PARAMETERS
+# ========================================
+training:
+  num_rounds: 50
+  local_epochs: 5
+  batch_size: 32
+  learning_rate: 0.01
+  optimizer: "SGD"
+  loss_function: "CrossEntropyLoss"
+
+# ========================================
+# MODEL CONFIGURATION
+# ========================================
+model:
+  name: "SimpleCNN"  # Options: "SimpleCNN", "CIFAR10_CNN"
+
+# ========================================
+# DATA CONFIGURATION
+# ========================================
+data:
+  dataset: "mnist"   # Options: "mnist", "fashion_mnist", "cifar10"
+  num_clients: 10
+  iid: true          # IID vs Non-IID partitioning
+
+  # Non-IID settings (used if iid: false)
+  non_iid_strategy: "class_based"  # "class_based" or "dirichlet"
+  classes_per_client: 2            # For class_based strategy
+  alpha: 0.5                       # For dirichlet strategy
+
+# ========================================
+# GOSSIP PROTOCOL CONFIGURATION
+# ========================================
+gossip:
+  topology: "random_dynamic"
+  sync_mode: "stochastic"  # "sync", "async", or "stochastic"
+  aggregation: "FedAvg"
+
+  # Topology-specific settings
+  ring:
+    neighbors: 2
+
+  random:
+    neighbors_per_round: 3
+
+  random_dynamic:
+    neighbors_per_round: 3
+
+  star:
+    hub_client_id: 0
+
+  # Stochastic gossip settings
+  stochastic:
+    train_prob: 0.4              # Probability of training
+    aggregate_prob: 0.3          # Probability of aggregation
+    idle_prob: 0.3               # Probability of idle
+    initial_train_only_rounds: 3 # First N rounds: train/idle only
+    train_energy_cost: 100.0     # Energy per training op
+    aggregate_energy_cost: 5.0   # Energy per aggregation op
+
+  # Evaluation settings
+  evaluation:
+    method: "average_all"
+    eval_interval: 1
+
+# ========================================
+# LOGGING CONFIGURATION
+# ========================================
+logging:
+  save_results: true
+  results_dir: "./results"
+  experiment_name: "stochastic_gossip_default"
+  log_level: "INFO"
+
+# ========================================
+# HARDWARE CONFIGURATION
+# ========================================
+hardware:
+  device: "cuda"  # "cpu", "cuda", "mps"
+  random_seed: 42
+\end{lstlisting}
+
+\section{Client Class Implementation}
+
+\begin{lstlisting}[style=python, caption=Client Energy Tracking Methods]
+class Client:
+    """Federated learning client with energy tracking"""
+
+    def __init__(self, client_id, model, data_loader, device):
+        self.client_id = client_id
+        self.model = model
+        self.data_loader = data_loader
+        self.device = device
+
+        # Energy tracking (for stochastic gossip)
+        self.train_count = 0
+        self.aggregate_count = 0
+        self.idle_count = 0
+        self.has_trained_model = False
+
+    def increment_train_count(self):
+        """Increment training operation counter"""
+        self.train_count += 1
+        self.has_trained_model = True
+
+    def increment_aggregate_count(self):
+        """Increment aggregation operation counter"""
+        self.aggregate_count += 1
+
+    def increment_idle_count(self):
+        """Increment idle operation counter"""
+        self.idle_count += 1
+
+    def get_energy_stats(self, train_cost=100.0, aggregate_cost=5.0):
+        """Get energy consumption statistics"""
+        train_energy = self.train_count * train_cost
+        aggregate_energy = self.aggregate_count * aggregate_cost
+        total_energy = train_energy + aggregate_energy
+
+        return {
+            'train_count': self.train_count,
+            'aggregate_count': self.aggregate_count,
+            'idle_count': self.idle_count,
+            'train_energy': train_energy,
+            'aggregate_energy': aggregate_energy,
+            'total_energy': total_energy,
+            'total_operations': (self.train_count +
+                                self.aggregate_count +
+                                self.idle_count)
+        }
+
+    def reset_energy_stats(self):
+        """Reset all energy tracking counters"""
+        self.train_count = 0
+        self.aggregate_count = 0
+        self.idle_count = 0
+        self.has_trained_model = False
+\end{lstlisting}
+
+% ============================================================================
+\chapter{Energy Efficiency Analysis}
+% ============================================================================
+
+\section{Energy Savings Calculation}
+
+\subsection{Traditional Gossip (Baseline)}
+
+In traditional synchronous gossip, all clients train every round:
+
+\begin{equation}
+E_{\text{traditional}} = N \times R \times C_{\text{train}}
+\end{equation}
+
+For $N=10$ clients, $R=50$ rounds, $C_{\text{train}}=100$:
+\begin{equation}
+E_{\text{traditional}} = 10 \times 50 \times 100 = 50,000 \text{ units}
+\end{equation}
+
+\subsection{Stochastic Gossip (40-30-30 Distribution)}
+
+With probabilities $(p_t, p_a, p_i) = (0.4, 0.3, 0.3)$:
+
+Expected operations per round:
+\begin{align}
+\mathbb{E}[N_{\text{train}}] &= N \times p_t = 10 \times 0.4 = 4 \\
+\mathbb{E}[N_{\text{aggregate}}] &= N \times p_a = 10 \times 0.3 = 3 \\
+\mathbb{E}[N_{\text{idle}}] &= N \times p_i = 10 \times 0.3 = 3
+\end{align}
+
+Total expected energy per round:
+\begin{equation}
+\mathbb{E}[E_{\text{round}}] = 4 \times 100 + 3 \times 5 = 415 \text{ units}
+\end{equation}
+
+Total energy for 50 rounds:
+\begin{equation}
+E_{\text{stochastic}} = 50 \times 415 = 20,750 \text{ units}
+\end{equation}
+
+\subsection{Energy Savings}
+
+\begin{equation}
+\text{Savings} = \frac{E_{\text{traditional}} - E_{\text{stochastic}}}{E_{\text{traditional}}} \times 100\%
+\end{equation}
+
+\begin{equation}
+\text{Savings} = \frac{50,000 - 20,750}{50,000} \times 100\% = 58.5\%
+\end{equation}
+
+\section{Probability Distribution Trade-offs}
+
+\begin{table}[h]
+\centering
+\caption{Energy vs Convergence Trade-offs}
+\label{tab:energy_tradeoffs}
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+\textbf{Config} & $p_t$ & $p_a$ & $p_i$ & \textbf{Energy/Round} & \textbf{Savings} \\ \midrule
+Traditional & 1.0 & 0.0 & 0.0 & 1000 & 0\% \\
+Default & 0.4 & 0.3 & 0.3 & 415 & 58.5\% \\
+High Efficiency & 0.2 & 0.5 & 0.3 & 225 & 77.5\% \\
+Aggressive & 0.6 & 0.2 & 0.2 & 610 & 39.0\% \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Observations:}
+\begin{itemize}
+    \item Higher $p_t$ = faster convergence but higher energy
+    \item Higher $p_a$ = knowledge diffusion with minimal energy
+    \item Higher $p_i$ = maximum energy savings but slower learning
+    \item Optimal distribution depends on application constraints
+\end{itemize}
+
+% ============================================================================
+\chapter{Logging and Experiment Tracking}
+% ============================================================================
+
+This chapter documents the logging infrastructure for tracking experiments, saving metrics, and managing model checkpoints.
+
+\section{FederatedLogger Class}
+
+The \texttt{FederatedLogger} class provides comprehensive logging functionality for federated learning experiments.
+
+\subsection{Class Overview}
+
+\begin{lstlisting}[style=python, caption=FederatedLogger Initialization]
+class FederatedLogger:
+    """
+    Logger for federated learning experiments
+
+    Tracks:
+        - Training and test metrics per round
+        - Client-specific metrics
+        - Experiment configuration
+        - Model checkpoints
+    """
+
+    def __init__(
+        self,
+        experiment_name: str,
+        save_path: str = "./logs/results",
+        save_model_path: str = "./logs/models",
+        config: Optional[Dict] = None
+    ):
+        # Create timestamp for unique run identification
+        self.timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.run_name = f"{experiment_name}_{self.timestamp}"
+
+        # Create directories
+        self.experiment_dir = os.path.join(save_path, self.run_name)
+        self.model_dir = os.path.join(save_model_path, self.run_name)
+        os.makedirs(self.experiment_dir, exist_ok=True)
+        os.makedirs(self.model_dir, exist_ok=True)
+
+        # Initialize metrics storage
+        self.metrics = {
+            "rounds": [],
+            "train_loss": [],
+            "train_accuracy": [],
+            "test_loss": [],
+            "test_accuracy": [],
+            "client_metrics": []
+        }
+\end{lstlisting}
+
+\subsection{Directory Structure}
+
+When a logger is initialized, it creates the following structure:
+
+\begin{verbatim}
+logs/
+├── results/
+│   └── {experiment_name}_{timestamp}/
+│       ├── config.json          # Full experiment configuration
+│       ├── metrics.csv          # Round-by-round metrics (CSV)
+│       ├── metrics.json         # Complete metrics (JSON)
+│       └── log.txt              # Text log messages
+└── models/
+    └── {experiment_name}_{timestamp}/
+        ├── model_round_N.pt     # Checkpoint at round N
+        ├── model_best.pt        # Best performing model
+        └── model_final.pt       # Final model after training
+\end{verbatim}
+
+\section{Logging Methods}
+
+\subsection{log\_round() - Log Metrics Per Round}
+
+\begin{algorithm}[H]
+\caption{Log Round Metrics}
+\label{alg:log_round}
+\begin{algorithmic}[1]
+\Require Round number $r$, train metrics $M_{\text{train}}$, test metrics $M_{\text{test}}$
+\Ensure Metrics saved to memory and CSV file
+
+\State \textbf{// Store in memory}
+\State $\text{metrics}[\text{rounds}].\text{append}(r)$
+\State $\text{metrics}[\text{train\_loss}].\text{append}(M_{\text{train}}[\text{loss}])$
+\State $\text{metrics}[\text{train\_accuracy}].\text{append}(M_{\text{train}}[\text{accuracy}])$
+\State $\text{metrics}[\text{test\_loss}].\text{append}(M_{\text{test}}[\text{loss}])$
+\State $\text{metrics}[\text{test\_accuracy}].\text{append}(M_{\text{test}}[\text{accuracy}])$
+
+\State \textbf{// Append to CSV file}
+\State Open CSV file in append mode
+\State Write row: $[r, M_{\text{train}}[\text{loss}], M_{\text{train}}[\text{accuracy}], M_{\text{test}}[\text{loss}], M_{\text{test}}[\text{accuracy}]]$
+\State Close file
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{log\_message() - Log Text Messages}
+
+\begin{lstlisting}[style=python, caption=Log Message Implementation]
+def log_message(self, message: str, level: str = "INFO"):
+    """
+    Log a message to file with timestamp
+
+    Args:
+        message: Message to log
+        level: Log level (INFO, WARNING, ERROR)
+    """
+    log_file = os.path.join(self.experiment_dir, "log.txt")
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    with open(log_file, 'a') as f:
+        f.write(f"[{timestamp}] [{level}] {message}\n")
+\end{lstlisting}
+
+\section{Model Checkpoint Methods}
+
+\subsection{save\_model() - Save Model Checkpoint}
+
+\begin{algorithm}[H]
+\caption{Save Model Checkpoint}
+\label{alg:save_model}
+\begin{algorithmic}[1]
+\Require Model $w$, round number $r$, is\_best flag, additional info
+\Ensure Model checkpoint saved to disk
+
+\State \textbf{// Create checkpoint dictionary}
+\State $\text{checkpoint} \gets \{$
+\State \quad $\text{round}: r,$
+\State \quad $\text{model\_state\_dict}: w.\text{state\_dict}(),$
+\State \quad $\text{timestamp}: \text{self.timestamp},$
+\State \quad $\text{metrics}: \{\text{train\_loss}: ..., \text{test\_accuracy}: ...\}$
+\State $\}$
+
+\State \textbf{// Save checkpoint}
+\State $\text{path} \gets \text{model\_dir}/\text{model\_round\_}r\text{.pt}$
+\State $\text{torch.save}(\text{checkpoint}, \text{path})$
+
+\If{is\_best}
+    \State $\text{best\_path} \gets \text{model\_dir}/\text{model\_best.pt}$
+    \State $\text{torch.save}(\text{checkpoint}, \text{best\_path})$
+    \State Log: ``Best model saved at round $r$''
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{save\_final\_model() - Save Final Model}
+
+\begin{lstlisting}[style=python, caption=Save Final Model]
+def save_final_model(self, model: torch.nn.Module):
+    """Save final model after training completes"""
+    final_path = os.path.join(self.model_dir, "model_final.pt")
+
+    checkpoint = {
+        "model_state_dict": model.state_dict(),
+        "metrics": self.metrics,      # Full training history
+        "config": self.config,        # Experiment configuration
+        "timestamp": self.timestamp
+    }
+
+    torch.save(checkpoint, final_path)
+    print(f"Final model saved: {final_path}")
+\end{lstlisting}
+
+\section{Analysis and Summary Methods}
+
+\subsection{get\_best\_round() - Find Best Performing Round}
+
+\begin{algorithm}[H]
+\caption{Get Best Round}
+\label{alg:get_best_round}
+\begin{algorithmic}[1]
+\Require Metric name $m$ (e.g., ``test\_accuracy'' or ``test\_loss'')
+\Ensure Round number with best performance
+
+\If{$m \notin \text{metrics}$ \textbf{or} $|\text{metrics}[m]| = 0$}
+    \State \Return $-1$
+\EndIf
+
+\If{``accuracy'' $\in m$}
+    \State $\text{best\_idx} \gets \arg\max(\text{metrics}[m])$ \Comment{Higher is better}
+\Else
+    \State $\text{best\_idx} \gets \arg\min(\text{metrics}[m])$ \Comment{Lower is better for loss}
+\EndIf
+
+\State \Return $\text{metrics}[\text{rounds}][\text{best\_idx}]$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{print\_summary() - Print Training Summary}
+
+\begin{lstlisting}[style=python, caption=Print Summary Implementation]
+def print_summary(self):
+    """Print summary of training results"""
+    print("=" * 60)
+    print("Training Summary")
+    print("=" * 60)
+    print(f"Experiment: {self.run_name}")
+    print(f"Total rounds: {len(self.metrics['rounds'])}")
+
+    if self.metrics["test_accuracy"]:
+        best_round = self.get_best_round("test_accuracy")
+        best_acc = max(self.metrics["test_accuracy"])
+        final_acc = self.metrics["test_accuracy"][-1]
+
+        print(f"\nBest test accuracy: {best_acc:.2f}% (Round {best_round})")
+        print(f"Final test accuracy: {final_acc:.2f}%")
+
+    if self.metrics["test_loss"]:
+        best_round = self.get_best_round("test_loss")
+        best_loss = min(self.metrics["test_loss"])
+        final_loss = self.metrics["test_loss"][-1]
+
+        print(f"\nBest test loss: {best_loss:.4f} (Round {best_round})")
+        print(f"Final test loss: {final_loss:.4f}")
+    print("=" * 60)
+\end{lstlisting}
+
+\subsection{finalize() - Finalize Logging}
+
+\begin{lstlisting}[style=python, caption=Finalize Logging]
+def finalize(self):
+    """Finalize logging and save all data"""
+    # Save complete metrics to JSON
+    self.save_metrics()
+
+    # Print training summary
+    self.print_summary()
+\end{lstlisting}
+
+% ============================================================================
+\chapter{Analysis Functions}
+% ============================================================================
+
+This chapter documents the analysis utilities for evaluating training metrics, detecting convergence, and comparing experiments.
+
+\section{Convergence Analysis}
+
+\subsection{calculate\_convergence\_round()}
+
+Determines when the model converges (reaches and maintains a stable performance level).
+
+\begin{algorithm}[H]
+\caption{Calculate Convergence Round}
+\label{alg:calc_convergence_round}
+\begin{algorithmic}[1]
+\Require Metrics list $\mathcal{M}$, threshold $\theta = 0.95$, window size $W = 5$
+\Ensure Round number where convergence occurred ($-1$ if not converged)
+
+\If{$|\mathcal{M}| < W$}
+    \State \Return $-1$ \Comment{Not enough data}
+\EndIf
+
+\State $\text{best} \gets \max(\mathcal{M})$
+\State $\text{target} \gets \theta \times \text{best}$ \Comment{95\% of best performance}
+
+\For{$i = 0$ to $|\mathcal{M}| - W$}
+    \State $\text{window} \gets \mathcal{M}[i : i + W]$
+    \If{$\forall v \in \text{window}: v \geq \text{target}$}
+        \State \Return $i + 1$ \Comment{1-indexed round number}
+    \EndIf
+\EndFor
+
+\State \Return $-1$ \Comment{Never converged}
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Example:} If best accuracy is 95\% and threshold is 0.95, convergence is detected when accuracy stays above 90.25\% for 5 consecutive rounds.
+
+\subsection{calculate\_convergence\_speed()}
+
+Calculates how many rounds it takes to reach a target accuracy.
+
+\begin{algorithm}[H]
+\caption{Calculate Convergence Speed}
+\label{alg:calc_convergence_speed}
+\begin{algorithmic}[1]
+\Require Accuracy list $\mathcal{A}$, target accuracy $\tau = 90.0$
+\Ensure Round number where target was reached ($-1$ if never reached)
+
+\For{$i = 0$ to $|\mathcal{A}| - 1$}
+    \If{$\mathcal{A}[i] \geq \tau$}
+        \State \Return $i + 1$ \Comment{1-indexed round number}
+    \EndIf
+\EndFor
+
+\State \Return $-1$ \Comment{Target never reached}
+\end{algorithmic}
+\end{algorithm}
+
+\section{Stability Analysis}
+
+\subsection{calculate\_stability()}
+
+Measures training stability using standard deviation of the final window.
+
+\begin{algorithm}[H]
+\caption{Calculate Training Stability}
+\label{alg:calc_stability}
+\begin{algorithmic}[1]
+\Require Metrics list $\mathcal{M}$, window size $W = 10$
+\Ensure Stability score (lower = more stable)
+
+\If{$|\mathcal{M}| < W$}
+    \State \Return $\text{std}(\mathcal{M})$
+\EndIf
+
+\State $\text{final\_window} \gets \mathcal{M}[-W:]$ \Comment{Last $W$ values}
+\State \Return $\text{std}(\text{final\_window})$
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Interpretation:}
+\begin{itemize}
+    \item Stability $< 0.5$: Very stable training
+    \item Stability $0.5 - 2.0$: Normal variance
+    \item Stability $> 2.0$: Unstable, may need hyperparameter tuning
+\end{itemize}
+
+\subsection{calculate\_improvement\_rate()}
+
+Calculates average improvement per round.
+
+\begin{algorithm}[H]
+\caption{Calculate Improvement Rate}
+\label{alg:calc_improvement_rate}
+\begin{algorithmic}[1]
+\Require Metrics list $\mathcal{M}$
+\Ensure Average improvement per round
+
+\If{$|\mathcal{M}| < 2$}
+    \State \Return $0.0$
+\EndIf
+
+\State $\text{total\_improvement} \gets \mathcal{M}[-1] - \mathcal{M}[0]$
+\State $\text{num\_rounds} \gets |\mathcal{M}| - 1$
+
+\State \Return $\text{total\_improvement} / \text{num\_rounds}$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Overfitting Detection}
+
+\subsection{detect\_overfitting()}
+
+Detects overfitting by comparing train and test accuracy.
+
+\begin{algorithm}[H]
+\caption{Detect Overfitting}
+\label{alg:detect_overfitting}
+\begin{algorithmic}[1]
+\Require Train accuracy $\mathcal{A}_{\text{train}}$, test accuracy $\mathcal{A}_{\text{test}}$, threshold $\delta = 5.0$
+\Ensure Tuple of (is\_overfitting, rounds\_with\_overfitting)
+
+\If{$|\mathcal{A}_{\text{train}}| \neq |\mathcal{A}_{\text{test}}|$}
+    \State \Return $(\text{False}, [])$
+\EndIf
+
+\State $\text{overfit\_rounds} \gets []$
+
+\For{$i = 0$ to $|\mathcal{A}_{\text{train}}| - 1$}
+    \If{$\mathcal{A}_{\text{train}}[i] - \mathcal{A}_{\text{test}}[i] > \delta$}
+        \State $\text{overfit\_rounds}.\text{append}(i + 1)$
+    \EndIf
+\EndFor
+
+\State $\text{is\_overfitting} \gets |\text{overfit\_rounds}| > 0$
+\State \Return $(\text{is\_overfitting}, \text{overfit\_rounds})$
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Interpretation:} If train accuracy exceeds test accuracy by more than 5\%, the model may be overfitting to the training data.
+
+\section{Client Heterogeneity Analysis}
+
+\subsection{analyze\_client\_heterogeneity()}
+
+Analyzes performance variance across clients.
+
+\begin{algorithm}[H]
+\caption{Analyze Client Heterogeneity}
+\label{alg:analyze_heterogeneity}
+\begin{algorithmic}[1]
+\Require Client metrics list $\mathcal{C}$, metric name $m$
+\Ensure Heterogeneity statistics
+
+\State $\text{values} \gets [c[m] \text{ for } c \in \mathcal{C} \text{ if } m \in c]$
+
+\If{$|\text{values}| = 0$}
+    \State \Return $\{\}$
+\EndIf
+
+\State \Return $\{$
+\State \quad $\text{mean}: \text{mean}(\text{values}),$
+\State \quad $\text{std}: \text{std}(\text{values}),$
+\State \quad $\text{min}: \min(\text{values}),$
+\State \quad $\text{max}: \max(\text{values}),$
+\State \quad $\text{range}: \max(\text{values}) - \min(\text{values}),$
+\State \quad $\text{cv}: \text{std}(\text{values}) / \text{mean}(\text{values})$ \Comment{Coefficient of variation}
+\State $\}$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Communication Efficiency}
+
+\subsection{calculate\_communication\_efficiency()}
+
+Evaluates communication efficiency metrics.
+
+\begin{lstlisting}[style=python, caption=Communication Efficiency Calculation]
+def calculate_communication_efficiency(
+    test_accuracy: List[float],
+    target_accuracy: float = 90.0
+) -> Dict[str, any]:
+    """
+    Calculate communication efficiency metrics
+    """
+    rounds_to_target = calculate_convergence_speed(
+        test_accuracy, target_accuracy
+    )
+
+    return {
+        "rounds_to_target": rounds_to_target,
+        "final_accuracy": test_accuracy[-1] if test_accuracy else 0,
+        "total_rounds": len(test_accuracy),
+        "efficiency_ratio": (rounds_to_target / len(test_accuracy)
+                           if rounds_to_target > 0 else 0)
+    }
+\end{lstlisting}
+
+\section{Experiment Comparison}
+
+\subsection{compare\_experiments()}
+
+Compares multiple experiments side-by-side.
+
+\begin{lstlisting}[style=python, caption=Compare Experiments]
+def compare_experiments(
+    experiment_paths: List[str],
+    metric: str = "test_accuracy"
+) -> Dict[str, Dict]:
+    """
+    Compare multiple experiments
+
+    Args:
+        experiment_paths: Paths to experiment metric JSON files
+        metric: Metric to compare
+
+    Returns:
+        Dictionary with comparison statistics per experiment
+    """
+    comparison = {}
+
+    for path in experiment_paths:
+        with open(path, 'r') as f:
+            metrics = json.load(f)
+
+        exp_name = path.split('/')[-2]
+        metric_values = metrics[metric]
+
+        comparison[exp_name] = {
+            "best": max(metric_values),
+            "final": metric_values[-1],
+            "mean": np.mean(metric_values),
+            "std": np.std(metric_values),
+            "convergence_round": calculate_convergence_round(metric_values),
+            "improvement_rate": calculate_improvement_rate(metric_values)
+        }
+
+    return comparison
+\end{lstlisting}
+
+\section{Experiment Summary}
+
+\subsection{summarize\_experiment()}
+
+Creates a comprehensive summary of an experiment.
+
+\begin{lstlisting}[style=python, caption=Summarize Experiment]
+def summarize_experiment(metrics_path: str) -> Dict:
+    """Create comprehensive summary of experiment"""
+    with open(metrics_path, 'r') as f:
+        metrics = json.load(f)
+
+    summary = {"total_rounds": len(metrics.get("rounds", []))}
+
+    # Test accuracy analysis
+    if "test_accuracy" in metrics:
+        test_acc = metrics["test_accuracy"]
+        summary["test_accuracy"] = {
+            "best": max(test_acc),
+            "final": test_acc[-1],
+            "mean": np.mean(test_acc),
+            "std": np.std(test_acc),
+            "convergence_round": calculate_convergence_round(test_acc),
+            "stability": calculate_stability(test_acc)
+        }
+
+    # Overfitting detection
+    if "train_accuracy" in metrics and "test_accuracy" in metrics:
+        is_overfit, overfit_rounds = detect_overfitting(
+            metrics["train_accuracy"],
+            metrics["test_accuracy"]
+        )
+        summary["overfitting"] = {
+            "detected": is_overfit,
+            "num_rounds": len(overfit_rounds),
+            "rounds": overfit_rounds[:10]
+        }
+
+    return summary
+\end{lstlisting}
+
+\section{Straggler Analysis Functions}
+
+The \texttt{GossipNetwork} class provides two methods for analyzing underperforming clients:
+
+\subsection{\texttt{analyze\_stragglers()}}
+
+\begin{lstlisting}[style=python, caption=Straggler Analysis Method]
+def analyze_stragglers(
+    self,
+    percentile_threshold: float = 90.0
+) -> Dict:
+    """
+    Analyze clients below a certain percentile (stragglers)
+    vs top performers.
+
+    Args:
+        percentile_threshold: Percentile threshold (default 90)
+
+    Returns:
+        Dictionary with:
+        - percentile_threshold: The threshold used
+        - accuracy_threshold: The accuracy value at that percentile
+        - stragglers: List of client data below threshold
+        - top_performers: List of client data at/above threshold
+        - straggler_stats: Group averages for stragglers
+        - top_performer_stats: Group averages for top performers
+
+    Each client entry contains:
+        client_id, accuracy, train_count, aggregate_count,
+        idle_count, total_activity, last_active_round,
+        classes, num_samples
+    """
+\end{lstlisting}
+
+\subsection{\texttt{print\_straggler\_analysis()}}
+
+\begin{lstlisting}[style=python, caption=Print Straggler Analysis Method]
+def print_straggler_analysis(
+    self,
+    percentile_threshold: float = 90.0
+):
+    """
+    Print detailed straggler analysis to console.
+
+    Outputs:
+    1. Straggler list: Per-client accuracy, train/agg/idle
+       counts, and class distribution
+    2. Top performer list: Same metrics for comparison
+    3. Comparison table: Group averages side by side
+    4. Insights: Automatic diagnosis of potential causes
+       (training deficit, aggregation deficit, class issues)
+    """
+\end{lstlisting}
+
+\textbf{Usage:}
+\begin{lstlisting}[style=python, caption=Using Straggler Analysis]
+# After gossip training completes
+gossip_network.print_straggler_analysis(percentile_threshold=90.0)
+
+# Or get raw data for custom analysis
+analysis = gossip_network.analyze_stragglers(percentile_threshold=90.0)
+stragglers = analysis["stragglers"]
+for client in stragglers:
+    print(f"Client {client['client_id']}: "
+          f"Acc={client['accuracy']:.2f}%, "
+          f"Train={client['train_count']}, "
+          f"Classes={client['classes']}")
+\end{lstlisting}
+
+% ============================================================================
+\chapter{Visualization and Plotting}
+% ============================================================================
+
+This chapter documents the visualization utilities for creating plots and analyzing training results.
+
+\section{FederatedPlotter Class}
+
+\begin{lstlisting}[style=python, caption=FederatedPlotter Initialization]
+class FederatedPlotter:
+    """
+    Plotter for federated learning experiments
+
+    Creates visualizations for:
+        - Accuracy and loss curves
+        - Convergence analysis
+        - Client heterogeneity
+        - Experiment comparisons
+    """
+
+    def __init__(
+        self,
+        save_path: str = "./plots/results",
+        style: str = "seaborn-v0_8-darkgrid"
+    ):
+        self.save_path = save_path
+        os.makedirs(save_path, exist_ok=True)
+
+        # Set matplotlib style
+        try:
+            plt.style.use(style)
+        except:
+            plt.style.use("default")
+\end{lstlisting}
+
+\section{Basic Metric Plots}
+
+\subsection{plot\_accuracy()}
+
+Plots training and test accuracy curves.
+
+\begin{lstlisting}[style=python, caption=Plot Accuracy Curves]
+def plot_accuracy(
+    self,
+    rounds: List[int],
+    train_accuracy: List[float],
+    test_accuracy: List[float],
+    title: str = "Federated Learning Accuracy",
+    save_name: Optional[str] = None,
+    show: bool = False
+):
+    """Plot training and test accuracy curves"""
+    plt.figure(figsize=(10, 6))
+
+    plt.plot(rounds, train_accuracy, 'b-',
+             label='Train Accuracy', linewidth=2)
+    plt.plot(rounds, test_accuracy, 'r-',
+             label='Test Accuracy', linewidth=2)
+
+    plt.xlabel('Communication Round')
+    plt.ylabel('Accuracy (%)')
+    plt.title(title)
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+
+    if save_name:
+        plt.savefig(os.path.join(self.save_path, save_name),
+                   dpi=300, bbox_inches='tight')
+\end{lstlisting}
+
+\subsection{plot\_loss()}
+
+Plots training and test loss curves (similar structure to plot\_accuracy).
+
+\subsection{plot\_combined\_metrics()}
+
+Creates a figure with accuracy and loss side-by-side.
+
+\begin{lstlisting}[style=python, caption=Plot Combined Metrics]
+def plot_combined_metrics(
+    self,
+    metrics: Dict[str, List],
+    title: str = "Federated Learning Metrics",
+    save_name: Optional[str] = None
+):
+    """Plot accuracy and loss in subplots"""
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 6))
+
+    # Accuracy subplot
+    ax1.plot(metrics['rounds'], metrics['train_accuracy'],
+            'b-', label='Train', linewidth=2)
+    ax1.plot(metrics['rounds'], metrics['test_accuracy'],
+            'r-', label='Test', linewidth=2)
+    ax1.set_xlabel('Communication Round')
+    ax1.set_ylabel('Accuracy (%)')
+    ax1.set_title('Accuracy')
+    ax1.legend()
+    ax1.grid(True, alpha=0.3)
+
+    # Loss subplot
+    ax2.plot(metrics['rounds'], metrics['train_loss'],
+            'b-', label='Train', linewidth=2)
+    ax2.plot(metrics['rounds'], metrics['test_loss'],
+            'r-', label='Test', linewidth=2)
+    ax2.set_xlabel('Communication Round')
+    ax2.set_ylabel('Loss')
+    ax2.set_title('Loss')
+    ax2.legend()
+    ax2.grid(True, alpha=0.3)
+
+    fig.suptitle(title, fontsize=14, fontweight='bold')
+    plt.tight_layout()
+\end{lstlisting}
+
+\section{Convergence Analysis Plot}
+
+\subsection{plot\_convergence()}
+
+Plots test accuracy with target accuracy line and convergence point.
+
+\begin{algorithm}[H]
+\caption{Plot Convergence Analysis}
+\label{alg:plot_convergence}
+\begin{algorithmic}[1]
+\Require Rounds $\mathcal{R}$, test accuracy $\mathcal{A}$, target accuracy $\tau$
+\Ensure Convergence plot saved to file
+
+\State Create figure $(10 \times 6)$
+\State Plot $(\mathcal{R}, \mathcal{A})$ as blue line labeled ``Test Accuracy''
+\State Draw horizontal dashed red line at $y = \tau$ labeled ``Target ($\tau$\%)''
+
+\State \textbf{// Find and mark convergence point}
+\For{$i = 0$ to $|\mathcal{A}| - 1$}
+    \If{$\mathcal{A}[i] \geq \tau$}
+        \State Draw vertical dashed green line at $x = \mathcal{R}[i]$
+        \State Label: ``Convergence (Round $\mathcal{R}[i]$)''
+        \State \textbf{break}
+    \EndIf
+\EndFor
+
+\State Add labels, legend, grid
+\State Save figure
+\end{algorithmic}
+\end{algorithm}
+
+\section{Experiment Comparison Plot}
+
+\subsection{plot\_comparison()}
+
+Compares multiple experiments on the same plot.
+
+\begin{lstlisting}[style=python, caption=Plot Experiment Comparison]
+def plot_comparison(
+    self,
+    experiments: Dict[str, Dict[str, List]],
+    metric: str = "test_accuracy",
+    title: str = "Experiment Comparison",
+    save_name: Optional[str] = None
+):
+    """Compare multiple experiments"""
+    plt.figure(figsize=(12, 6))
+
+    colors = ['b', 'r', 'g', 'orange', 'purple', 'brown']
+
+    for i, (exp_name, metrics) in enumerate(experiments.items()):
+        if metric in metrics and 'rounds' in metrics:
+            color = colors[i % len(colors)]
+            plt.plot(metrics['rounds'], metrics[metric],
+                    color=color, linewidth=2, label=exp_name)
+
+    plt.xlabel('Communication Round')
+    plt.ylabel('Accuracy (%)' if 'accuracy' in metric else 'Loss')
+    plt.title(title)
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+\end{lstlisting}
+
+\section{Data Distribution Plots}
+
+\subsection{plot\_client\_distribution()}
+
+Bar chart showing number of samples per client.
+
+\begin{lstlisting}[style=python, caption=Plot Client Data Distribution]
+def plot_client_distribution(
+    self,
+    client_samples: List[int],
+    title: str = "Data Distribution Across Clients",
+    save_name: Optional[str] = None
+):
+    """Plot distribution of samples across clients"""
+    plt.figure(figsize=(12, 6))
+
+    client_ids = list(range(len(client_samples)))
+    plt.bar(client_ids, client_samples,
+            color='skyblue', edgecolor='navy')
+
+    plt.xlabel('Client ID')
+    plt.ylabel('Number of Samples')
+    plt.title(title)
+    plt.grid(True, alpha=0.3, axis='y')
+
+    # Add value labels on bars
+    for i, samples in enumerate(client_samples):
+        plt.text(i, samples, str(samples),
+                ha='center', va='bottom')
+\end{lstlisting}
+
+\subsection{plot\_class\_distribution\_heatmap()}
+
+Heatmap showing class distribution across clients.
+
+\begin{algorithm}[H]
+\caption{Plot Class Distribution Heatmap}
+\label{alg:plot_heatmap}
+\begin{algorithmic}[1]
+\Require Class distribution matrix $D \in \mathbb{R}^{N \times K}$ (clients $\times$ classes)
+\Ensure Heatmap saved to file
+
+\State Create figure $(12 \times 8)$
+\State Convert $D$ to numpy array
+
+\State Plot heatmap using \texttt{plt.imshow(D, cmap='YlOrRd')}
+\State Add colorbar with label ``Number of Samples''
+
+\State Set x-axis label: ``Class''
+\State Set y-axis label: ``Client ID''
+
+\State \textbf{// Add value annotations}
+\For{$i = 0$ to $N - 1$}
+    \For{$j = 0$ to $K - 1$}
+        \State Add text $D[i,j]$ at position $(j, i)$
+    \EndFor
+\EndFor
+
+\State Save figure
+\end{algorithmic}
+\end{algorithm}
+
+\section{Client Accuracy Distribution Plot}
+
+\subsection{plot\_client\_accuracy\_distribution()}
+
+Shows how per-client accuracies evolve over rounds compared to the averaged model.
+
+\begin{lstlisting}[style=python, caption=Plot Client Accuracy Distribution]
+def plot_client_accuracy_distribution(
+    self,
+    rounds: List[int],
+    averaged_model_accuracy: List[float],
+    client_mean: List[float],
+    client_min: List[float],
+    client_max: List[float],
+    client_p90: List[float],
+    client_std: List[float] = None,
+    title: str = "Client Accuracy Distribution Over Rounds",
+    save_name: Optional[str] = None,
+    show_std_band: bool = True
+):
+    """
+    Plot client accuracy distribution over rounds
+
+    Shows:
+    - Averaged model accuracy (red solid)
+    - Per-client mean accuracy (blue dashed)
+    - Min/Max client accuracy (magenta dotted/green solid)
+    - 90th percentile accuracy (cyan dashed)
+    - Shaded bands for min-max range and std deviation
+    """
+    plt.figure(figsize=(12, 7))
+
+    # Shaded region: min-max range
+    plt.fill_between(rounds, client_min, client_max,
+                    alpha=0.15, color='gray', label='Min-Max Range')
+
+    # Shaded region: mean +/- std
+    if show_std_band and client_std is not None:
+        mean_arr = np.array(client_mean)
+        std_arr = np.array(client_std)
+        plt.fill_between(rounds,
+                        mean_arr - std_arr,
+                        mean_arr + std_arr,
+                        alpha=0.25, color='blue', label='Mean +/- Std')
+
+    # Plot lines
+    plt.plot(rounds, client_max, 'g-', linewidth=1.5,
+             label='Max Client', alpha=0.8)
+    plt.plot(rounds, client_p90, 'c--', linewidth=2,
+             label='P90 Client')
+    plt.plot(rounds, averaged_model_accuracy, 'r-',
+             linewidth=2.5, label='Averaged Model')
+    plt.plot(rounds, client_mean, 'b--', linewidth=2,
+             label='Mean Client')
+    plt.plot(rounds, client_min, 'm:', linewidth=1.5,
+             label='Min Client', alpha=0.8)
+
+    plt.xlabel('Communication Round')
+    plt.ylabel('Accuracy (%)')
+    plt.title(title)
+    plt.legend(loc='lower right')
+    plt.grid(True, alpha=0.3)
+\end{lstlisting}
+
+\section{Plot Summary Table}
+
+\begin{table}[h]
+\centering
+\caption{Available Plotting Functions}
+\label{tab:plotting_functions}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Function} & \textbf{Purpose} & \textbf{Output} \\ \midrule
+\texttt{plot\_accuracy()} & Train/test accuracy curves & Single plot \\
+\texttt{plot\_loss()} & Train/test loss curves & Single plot \\
+\texttt{plot\_combined\_metrics()} & Accuracy and loss side-by-side & 2 subplots \\
+\texttt{plot\_convergence()} & Convergence with target line & Single plot \\
+\texttt{plot\_comparison()} & Compare multiple experiments & Single plot \\
+\texttt{plot\_client\_distribution()} & Samples per client & Bar chart \\
+\texttt{plot\_class\_distribution\_heatmap()} & Classes per client & Heatmap \\
+\texttt{plot\_client\_accuracy\_distribution()} & Per-client vs averaged & Multi-line plot \\ \bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\chapter{Advanced Configuration Reference}
+% ============================================================================
+
+This chapter provides a complete reference for all configuration options.
+
+\section{Advanced Settings}
+
+\begin{lstlisting}[style=yaml, caption=Advanced Configuration Options]
+# Advanced Settings
+advanced:
+  # Client Selection
+  client_selection_seed: null
+  # Seed for client sampling
+  # null = use experiment seed for reproducibility
+  # integer = use separate seed for client selection
+
+  # Evaluation Settings
+  evaluation:
+    server_test_split: 0.2
+    # Fraction of test data for server evaluation
+    # 0.2 = 20% of test set used
+    # Only used if test set needs to be split
+
+    evaluate_local: false
+    # Whether to evaluate each client's local performance
+    # false = only evaluate global/averaged model
+    # true = also evaluate each client on their local data
+\end{lstlisting}
+
+\section{Complete Configuration Reference}
+
+\begin{table}[h]
+\centering
+\caption{Complete Configuration Parameters}
+\label{tab:config_reference}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Section} & \textbf{Parameter} & \textbf{Type} & \textbf{Description} \\ \midrule
+\multirow{3}{*}{mode} & mode & string & ``centralized'' or ``gossip'' \\ \midrule
+
+\multirow{3}{*}{clients} & total & int & Total number of clients \\
+& per\_round & int & Clients per round \\
+& sampling\_strategy & string & ``all'' or ``random'' \\ \midrule
+
+\multirow{6}{*}{training} & local\_epochs & int & Local training epochs \\
+& global\_rounds & int & Communication rounds \\
+& batch\_size & int & Mini-batch size \\
+& learning\_rate & float & Optimizer learning rate \\
+& optimizer & string & ``SGD'' or ``Adam'' \\
+& momentum & float & SGD momentum \\ \midrule
+
+\multirow{5}{*}{data} & dataset & string & ``MNIST'', ``F-MNIST'', ``CIFAR-10'' \\
+& data\_path & string & Path to datasets \\
+& iid & bool & IID vs Non-IID split \\
+& non\_iid.strategy & string & ``class\_based'' or ``dirichlet'' \\
+& non\_iid.alpha & float & Dirichlet concentration \\ \midrule
+
+\multirow{2}{*}{model} & architecture & string & ``CNN'' or ``ResNet'' \\
+& cnn.dropout & float & Dropout rate \\ \midrule
+
+\multirow{14}{*}{gossip} & topology & string & Network topology type \\
+& sync\_mode & string & ``sync'', ``async'', ``stochastic'' \\
+& stochastic.train\_prob & float & Training probability \\
+& stochastic.aggregate\_prob & float & Aggregation probability \\
+& stochastic.idle\_prob & float & Idle probability \\
+& stochastic.aggregation\_weighting & string & ``equal'' or ``freshness\_activity'' \\
+& stochastic.freshness\_alpha & float & Weight for freshness vs experience (0-1) \\
+& stochastic.staleness\_decay & string & ``linear'' or ``exponential'' \\
+& stochastic.adaptive\_probabilities & bool & Enable convergence-aware probabilities \\
+& stochastic.adaptive\_window\_size & int & Sliding window for convergence detection \\
+& stochastic.adaptive\_improvement\_threshold & float & Relative improvement threshold \\
+& stochastic.adaptive\_learning\_probs & list & [train, agg, idle] for learning phase \\
+& stochastic.adaptive\_transitioning\_probs & list & [train, agg, idle] for transitioning \\
+& stochastic.adaptive\_converged\_probs & list & [train, agg, idle] for converged phase \\ \midrule
+
+\multirow{5}{*}{logging} & log\_interval & int & Log every N rounds \\
+& per\_client\_eval\_interval & int & Per-client evaluation every N rounds \\
+& save\_path & string & Log directory \\
+& save\_model & bool & Save model checkpoints \\
+& verbose & bool & Detailed output \\ \midrule
+
+\multirow{3}{*}{plotting} & enabled & bool & Generate plots \\
+& plot\_path & string & Plot directory \\
+& plot\_interval & int & Update plots every N rounds \\ \midrule
+
+\multirow{2}{*}{experiment} & name & string & Experiment identifier \\
+& seed & int & Random seed \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\section{Output Files Reference}
+
+\begin{table}[h]
+\centering
+\caption{Output Files Generated}
+\label{tab:output_files}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{File} & \textbf{Location} & \textbf{Description} \\ \midrule
+config.json & logs/results/\{run\}/ & Experiment configuration \\
+metrics.csv & logs/results/\{run\}/ & Round-by-round metrics \\
+metrics.json & logs/results/\{run\}/ & Complete metrics (JSON) \\
+log.txt & logs/results/\{run\}/ & Text log messages \\
+model\_best.pt & logs/models/\{run\}/ & Best performing model \\
+model\_final.pt & logs/models/\{run\}/ & Final model \\
+final\_metrics.png & plots/results/ & Combined metrics plot \\
+convergence.png & plots/results/ & Convergence analysis \\
+client\_accuracy\_distribution.png & plots/results/ & Per-client accuracy \\ \bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\chapter{Research Applications and Conclusions}
+% ============================================================================
+
+\section{Key Contributions}
+
+This project implements a comprehensive federated learning framework with three main contributions:
+
+\subsection{1. Complete FL Infrastructure}
+\begin{itemize}
+    \item Centralized FedAvg baseline implementation
+    \item Multiple network topologies (5 variants)
+    \item IID and Non-IID data partitioning strategies
+    \item Flexible model architectures
+\end{itemize}
+
+\subsection{2. Gossip Protocol Implementation}
+\begin{itemize}
+    \item Synchronous gossip with snapshot mechanism
+    \item Dynamic topology support
+    \item Peer-to-peer model aggregation
+    \item Decentralized evaluation strategies
+\end{itemize}
+
+\subsection{3. Energy-Efficient Stochastic Gossip (Main Innovation)}
+\begin{itemize}
+    \item Three-state action model (train/aggregate/idle)
+    \item Configurable probability distributions
+    \item Comprehensive energy tracking and reporting
+    \item Up to 77.5\% energy savings demonstrated
+\end{itemize}
+
+\section{Research Questions Addressed}
+
+\subsection{Topology Impact}
+\begin{itemize}
+    \item Fully-connected: Fastest convergence, O($N^2$) scalability
+    \item Ring: Slowest convergence, O($N$) scalability
+    \item Random-dynamic: Balanced performance, realistic P2P simulation
+\end{itemize}
+
+\subsection{Data Heterogeneity}
+\begin{itemize}
+    \item IID: All topologies converge well
+    \item Non-IID: Gossip diffusion helps but convergence slower
+    \item Class-based and Dirichlet strategies implemented
+\end{itemize}
+
+\subsection{Energy Efficiency}
+\begin{itemize}
+    \item 40-30-30 distribution: 58.5\% energy savings
+    \item 20-50-30 distribution: 77.5\% energy savings
+    \item Trade-off: Energy savings vs convergence speed
+    \item Aggregation enables knowledge sharing with minimal cost
+\end{itemize}
+
+\section{Future Research Directions}
+
+\subsection{Adaptive Stochastic Strategies}
+\begin{itemize}
+    \item Dynamic probability adjustment based on convergence
+    \item Client-specific probabilities based on data quality
+    \item Round-dependent probability schedules
+\end{itemize}
+
+\subsection{Advanced Topologies}
+\begin{itemize}
+    \item Small-world networks
+    \item Scale-free networks
+    \item Geographic proximity-based topologies
+\end{itemize}
+
+\subsection{Asynchronous Stochastic Gossip}
+\begin{itemize}
+    \item Remove synchronization barriers
+    \item Handle stragglers gracefully
+    \item Real-time action selection
+\end{itemize}
+
+\subsection{Theoretical Analysis}
+\begin{itemize}
+    \item Convergence guarantees for stochastic gossip
+    \item Optimal probability distributions
+    \item Communication complexity analysis
+\end{itemize}
+
+\section{Practical Applications}
+
+\subsection{Mobile and IoT Federated Learning}
+\begin{itemize}
+    \item Battery-constrained devices benefit from energy savings
+    \item Intermittent participation naturally modeled by idle actions
+    \item P2P communication reduces infrastructure costs
+\end{itemize}
+
+\subsection{Edge Computing}
+\begin{itemize}
+    \item Reduced computational load on edge devices
+    \item Gossip enables mesh network deployments
+    \item Energy efficiency critical for edge scenarios
+\end{itemize}
+
+\subsection{Privacy-Preserving FL}
+\begin{itemize}
+    \item No central server reduces privacy risks
+    \item Gossip protocol inherently decentralized
+    \item Sparse topology limits model exposure
+\end{itemize}
+
+\section{Conclusion}
+
+This project presents a complete federated learning framework with a novel \textbf{stochastic gossip protocol} that achieves significant energy savings while maintaining model convergence through intelligent action selection and knowledge diffusion.
+
+The key innovation is the three-state action model that allows clients to probabilistically choose between training (expensive), aggregation (cheap), and idle (free) actions. This enables up to 77.5\% energy savings compared to traditional gossip protocols where all clients train every round.
+
+The comprehensive implementation includes:
+\begin{itemize}
+    \item 15+ complete algorithms (data partitioning, models, protocols, topologies)
+    \item 5 network topologies with dynamic support
+    \item 3 data partitioning strategies (IID, class-based, Dirichlet)
+    \item Complete energy tracking and analysis infrastructure
+    \item Production-ready Python implementation
+    \item Extensive configuration system for research experiments
+\end{itemize}
+
+This framework serves as both a research platform for studying energy-efficient federated learning and a practical implementation for deploying decentralized machine learning in resource-constrained environments.
+
+% ============================================================================
+% BIBLIOGRAPHY
+% ============================================================================
+
+\begin{thebibliography}{99}
+
+\bibitem{mcmahan2017fedavg}
+H. Brendan McMahan, Eider Moore, Daniel Ramage, Seth Hampson, and Blaise Agüera y Arcas.
+\textit{Communication-Efficient Learning of Deep Networks from Decentralized Data}.
+In AISTATS, 2017.
+
+\bibitem{boyd2006gossip}
+Stephen Boyd, Arpita Ghosh, Balaji Prabhakar, and Devavrat Shah.
+\textit{Randomized Gossip Algorithms}.
+IEEE Transactions on Information Theory, 52(6):2508-2530, 2006.
+
+\bibitem{kairouz2019advances}
+Peter Kairouz et al.
+\textit{Advances and Open Problems in Federated Learning}.
+arXiv preprint arXiv:1912.04977, 2019.
+
+\bibitem{li2020federated}
+Tian Li, Anit Kumar Sahu, Manzil Zaheer, Maziar Sanjabi, Ameet Talwalkar, and Virginia Smith.
+\textit{Federated Optimization in Heterogeneous Networks}.
+In MLSys, 2020.
+
+\bibitem{zhao2018noniid}
+Yue Zhao, Meng Li, Liangzhen Lai, Naveen Suda, Damon Civin, and Vikas Chandra.
+\textit{Federated Learning with Non-IID Data}.
+arXiv preprint arXiv:1806.00582, 2018.
+
+\bibitem{koloskova2020gossip}
+Anastasia Koloskova, Nicolas Loizou, Sadra Boreiri, Martin Jaggi, and Sebastian U. Stich.
+\textit{A Unified Theory of Decentralized SGD with Changing Topology and Local Updates}.
+In ICML, 2020.
+
+\bibitem{hu2019gossip}
+Chenxin Hu, Jianqiao Mo, and Nikolaos M. Freris.
+\textit{Distributed Stochastic Gradient Descent via Gossip Algorithms}.
+In IEEE ICASSP, 2019.
+
+\bibitem{lian2017gossip}
+Xiangru Lian, Ce Zhang, Huan Zhang, Cho-Jui Hsieh, Wei Zhang, and Ji Liu.
+\textit{Can Decentralized Algorithms Outperform Centralized Algorithms? A Case Study for Decentralized Parallel Stochastic Gradient Descent}.
+In NeurIPS, 2017.
+
+\bibitem{hegedus2019gossip}
+István Hegedűs, Gábor Danner, and Márk Jelasity.
+\textit{Gossip Learning as a Decentralized Alternative to Federated Learning}.
+In IFIP International Conference on Distributed Applications and Interoperable Systems, 2019.
+
+\bibitem{ormandi2013gossip}
+Róbert Ormándi, István Hegedűs, and Márk Jelasity.
+\textit{Gossip Learning with Linear Models on Fully Distributed Data}.
+Concurrency and Computation: Practice and Experience, 25(4):556-571, 2013.
+
+\bibitem{haddadpour2019convergence}
+Farzin Haddadpour, Mohammad Mahdi Kamani, Mehrdad Mahdavi, and Viveck Cadambe.
+\textit{Trading Redundancy for Communication: Speeding up Distributed SGD for Non-convex Optimization}.
+In ICML, 2019.
+
+\bibitem{lin2018energy}
+Tao Lin, Sebastian U. Stich, Kumar Kshitij Patel, and Martin Jaggi.
+\textit{Don't Use Large Mini-Batches, Use Local SGD}.
+In ICLR, 2018.
+
+\end{thebibliography}
+
+\end{document}

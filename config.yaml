@@ -1,0 +1,140 @@
+# Federated Learning Configuration
+# This file contains all hyperparameters and settings for the simulation
+
+# Simulation Mode
+mode: "centralized"            # "centralized" or "gossip"
+
+# Client Configuration
+clients:
+  total: 100                    # Total number of clients in the simulation
+  per_round: 100                # Number of clients participating per round (10 = all clients)
+  sampling_strategy: "all"     # "all" or "random" - how to select clients each round
+
+# Training Configuration
+training:
+  local_epochs: 2              # Number of epochs each client trains locally per round
+  global_rounds: 200            # Total number of communication rounds
+  batch_size: 64               # Batch size for local training
+  learning_rate: 0.01          # Learning rate for optimizer
+  optimizer: "SGD"             # Optimizer: "SGD" or "Adam"
+  momentum: 0.9                # Momentum for SGD (ignored if Adam)
+  weight_decay: 0.0001         # L2 regularization
+
+# Data Configuration
+data:
+  dataset: "CIFAR-10"             # Dataset: "MNIST", "F-MNIST", or "CIFAR-10"
+  data_path: "./data/datasets" # Path to store/load datasets
+  iid: false                    # True for IID data split, False for Non-IID
+
+  # Non-IID Configuration (used only when iid = false)
+  non_iid:
+    strategy: "class_based"    # "class_based", "quantity_based", or "dirichlet"
+    classes_per_client: 2      # For class_based: number of classes per client
+    alpha: 0.5                 # For dirichlet: concentration parameter (lower = more non-IID)
+    min_samples: 10            # Minimum samples per client
+
+# Model Configuration
+model:
+  architecture: "ResNet"          # Model architecture: "CNN" or "ResNet"
+
+  # CNN Configuration (for MNIST/F-MNIST)
+  cnn:
+    conv_channels: [32, 64]    # Channels for conv layers
+    fc_hidden: 512             # Hidden units in fully connected layer
+    dropout: 0.5               # Dropout rate
+
+  # ResNet Configuration (for CIFAR-10)
+  resnet:
+    depth: 18                  # ResNet depth: 18, 34, 50
+    pretrained: false          # Use pretrained weights
+
+# Strategy Configuration
+strategy:
+  name: "FedAvg"               # Aggregation strategy: "FedAvg" (more strategies later)
+
+  # FedAvg specific parameters
+  fedavg:
+    weighted: true             # Weight client updates by number of samples
+
+# Logging Configuration
+logging:
+  log_interval: 1              # Log metrics every N rounds
+  per_client_eval_interval: 10  # Evaluate per-client accuracy every N rounds (higher = faster with many clients)
+  save_path: "./logs/results"  # Path to save logs
+  save_model: true             # Save final global model
+  model_save_path: "./logs/models"
+  verbose: true                # Print detailed logs during training
+
+# Plotting Configuration
+plotting:
+  enabled: true                # Generate plots
+  save_plots: true             # Save plots to disk
+  plot_path: "./plots/results" # Path to save plots
+  metrics:
+    - "accuracy"               # Plot accuracy curves
+    - "loss"                   # Plot loss curves
+    - "convergence"            # Plot convergence speed
+  plot_interval: 5             # Update plots every N rounds (live plotting)
+
+# Experiment Configuration
+experiment:
+  name: "fedavg_baseline"      # Experiment name for logging
+  seed: 42                     # Random seed for reproducibility
+  device: "auto"               # Device: "auto", "cpu", "cuda", or "mps"
+
+# Gossip Protocol Configuration (used only when mode = "gossip")
+gossip:
+  topology: "random"  # Topology: "fully_connected", "ring", "random", "random_dynamic", "star"
+  sync_mode: "stochastic"            # Synchronization: "sync", "async", or "stochastic"
+  aggregation: "FedAvg"        # Aggregation strategy: "FedAvg", "momentum", "adaptive"
+
+  # Topology-specific settings
+  fully_connected:
+    # All clients connect to all other clients (N-1 connections per client)
+
+  ring:
+    neighbors: 2               # Number of neighbors on each side in ring topology
+
+  random:
+    neighbors_per_round: 3     # Number of random neighbors (FIXED after initialization)
+
+  random_dynamic:
+    neighbors_per_round: 3     # Number of random neighbors (CHANGES every round)
+
+  star:
+    hub_client_id: 0           # Which client acts as the hub
+
+  # Stochastic gossip settings (used when sync_mode = "stochastic")
+  stochastic:
+    train_prob: 0.4            # Probability of training action
+    aggregate_prob: 0.3        # Probability of aggregation action
+    idle_prob: 0.3             # Probability of idle action
+    initial_train_only_rounds: 3  # First N rounds: only train or idle (no aggregate)
+    train_energy_cost: 100.0   # Energy cost per training operation
+    aggregate_energy_cost: 5.0 # Energy cost per aggregation operation
+
+    # Weighted aggregation settings
+    aggregation_weighting: "equal"  # "equal" or "freshness_activity"
+    freshness_alpha: 0.7            # Weight for freshness vs experience (0-1, higher = more freshness weight)
+    staleness_decay: "linear"       # "linear" (1/(1+s)) or "exponential" (decay^s)
+
+    # Adaptive probability settings (convergence-aware per-client probabilities)
+    adaptive_probabilities: false   # Enable/disable adaptive probability adjustment
+    adaptive_window_size: 5         # Sliding window size for loss convergence detection
+    adaptive_improvement_threshold: 0.01  # Relative improvement below which client is "converged"
+    # Per-phase probability overrides [train, aggregate, idle]
+    adaptive_learning_probs: [0.5, 0.2, 0.3]       # Learning phase: more training
+    adaptive_transitioning_probs: [0.3, 0.4, 0.3]   # Transitioning: balanced
+    adaptive_converged_probs: [0.15, 0.55, 0.3]     # Converged: more aggregation
+
+  # Evaluation settings for gossip
+  evaluation:
+    method: "average_all"      # "average_all", "best_client", or "all_clients"
+    eval_interval: 1           # Evaluate every N rounds
+
+# Advanced Settings
+advanced:
+  client_selection_seed: null  # Seed for client sampling (null = use experiment seed)
+  evaluation:
+    server_test_split: 0.2     # Fraction of data for server test set
+    evaluate_local: false      # Evaluate each client's local performance

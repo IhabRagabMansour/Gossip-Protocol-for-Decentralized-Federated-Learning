@@ -1,0 +1,746 @@
+% ============================================================================
+% Stochastic Gossip Protocol Documentation for LaTeX
+% ============================================================================
+% This file contains all algorithms, pseudocode, and workflows for the
+% stochastic gossip protocol with energy tracking.
+%
+% You can include this in your main LaTeX document using:
+%   \input{stochastic_gossip_documentation.tex}
+%
+% Or include specific sections using:
+%   \input{algorithms/algorithm_stochastic_gossip.tex}
+% ============================================================================
+
+\documentclass[12pt]{article}
+
+% Required packages
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows, positioning, fit, calc}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{enumitem}
+
+% Algorithm style settings
+\algrenewcommand\algorithmicrequire{\textbf{Input:}}
+\algrenewcommand\algorithmicensure{\textbf{Output:}}
+
+% Python code listing style
+\lstdefinestyle{python}{
+    language=Python,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    commentstyle=\color{gray},
+    stringstyle=\color{red},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    stepnumber=1,
+    numbersep=5pt,
+    backgroundcolor=\color{white},
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    frame=single,
+    tabsize=4,
+    captionpos=b,
+    breaklines=true,
+    breakatwhitespace=false
+}
+
+% TikZ styles for flowcharts
+\tikzstyle{startstop} = [rectangle, rounded corners, minimum width=3cm, minimum height=1cm, text centered, draw=black, fill=red!30]
+\tikzstyle{process} = [rectangle, minimum width=3cm, minimum height=1cm, text centered, draw=black, fill=blue!30]
+\tikzstyle{decision} = [diamond, minimum width=3cm, minimum height=1cm, text centered, draw=black, fill=green!30]
+\tikzstyle{io} = [trapezium, trapezium left angle=70, trapezium right angle=110, minimum width=3cm, minimum height=1cm, text centered, draw=black, fill=yellow!30]
+\tikzstyle{arrow} = [thick,->,>=stealth]
+
+\title{Stochastic Gossip Protocol with Energy Tracking\\
+\large Documentation for Federated Learning Framework}
+\author{}
+\date{}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{Introduction}
+% ============================================================================
+
+The stochastic gossip protocol introduces an energy-efficient approach to decentralized federated learning. Instead of all clients training in every round (traditional gossip), each client randomly selects one of three actions:
+
+\begin{itemize}
+    \item \textbf{TRAIN}: Execute local training (expensive: 100 energy units)
+    \item \textbf{AGGREGATE}: Average model with neighbors (cheap: 5 energy units)
+    \item \textbf{IDLE}: Do nothing (free: 0 energy units)
+\end{itemize}
+
+This approach achieves up to 60\% energy savings while maintaining model convergence through gossip diffusion.
+
+% ============================================================================
+\section{System Architecture}
+% ============================================================================
+
+\subsection{Simulation Modes Comparison}
+
+\begin{table}[h]
+\centering
+\caption{Comparison of Simulation Modes}
+\label{tab:simulation_modes}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\textbf{Mode} & \textbf{Architecture} & \textbf{Aggregation} & \textbf{Energy} & \textbf{Use Case} \\ \midrule
+Centralized & Server-Client & Server FedAvg & No & Baseline \\
+Gossip (Sync) & Peer-to-Peer & Client FedAvg & No & P2P networks \\
+Gossip (Stochastic) & Peer-to-Peer & Selective FedAvg & Yes & Energy-efficient \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Energy Cost Model}
+
+The energy cost model assigns different costs to each action:
+
+\begin{equation}
+E_{\text{total}} = N_{\text{train}} \times C_{\text{train}} + N_{\text{aggregate}} \times C_{\text{aggregate}}
+\end{equation}
+
+where:
+\begin{itemize}
+    \item $C_{\text{train}} = 100$ (training cost per operation)
+    \item $C_{\text{aggregate}} = 5$ (aggregation cost per operation)
+    \item $N_{\text{train}}$ = number of training operations
+    \item $N_{\text{aggregate}}$ = number of aggregation operations
+\end{itemize}
+
+\subsection{Action Probability Distribution}
+
+Default probabilities for stochastic action selection:
+
+\begin{equation}
+P(\text{action}) = \begin{cases}
+P(\text{train}) = 0.4 \\
+P(\text{aggregate}) = 0.3 \\
+P(\text{idle}) = 0.3
+\end{cases}
+\end{equation}
+
+with the constraint: $P(\text{train}) + P(\text{aggregate}) + P(\text{idle}) = 1.0$
+
+% ============================================================================
+\section{Algorithms}
+% ============================================================================
+
+\subsection{Algorithm 1: Centralized Federated Averaging (FedAvg)}
+
+\begin{algorithm}[H]
+\caption{Centralized Federated Averaging}
+\label{alg:fedavg}
+\begin{algorithmic}[1]
+\Require Global model $w_0$, clients $\mathcal{C} = \{C_1, ..., C_N\}$, rounds $R$, local epochs $E$
+\Ensure Trained global model $w_R$
+
+\State Initialize global model $w_0$
+\For{$t = 1$ to $R$}
+    \State \textbf{Server broadcasts} $w_t$ to all clients
+    \State $\mathcal{U} \gets \emptyset$ \Comment{Client updates}
+
+    \For{each client $C_i \in \mathcal{C}$}
+        \State $w_i \gets w_t$ \Comment{Receive global model}
+        \For{$e = 1$ to $E$}
+            \State $w_i \gets w_i - \eta \nabla L_i(w_i)$ \Comment{Local SGD}
+        \EndFor
+        \State $\mathcal{U} \gets \mathcal{U} \cup \{(w_i, n_i)\}$ \Comment{$n_i$ = samples}
+    \EndFor
+
+    \State \textbf{Server aggregates:}
+    \State $w_{t+1} \gets \sum_{(w_i, n_i) \in \mathcal{U}} \frac{n_i}{N_{\text{total}}} w_i$ \Comment{Weighted average}
+
+    \State Evaluate $w_{t+1}$ on test set
+\EndFor
+\State \Return $w_R$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Algorithm 2: Synchronous Gossip Protocol}
+
+\begin{algorithm}[H]
+\caption{Synchronous Gossip Learning}
+\label{alg:gossip_sync}
+\begin{algorithmic}[1]
+\Require Clients $\mathcal{C} = \{C_1, ..., C_N\}$, topology $\mathcal{T}$, rounds $R$, epochs $E$
+\Ensure Trained client models $\{w_1^R, ..., w_N^R\}$
+
+\State Initialize all clients with same model $w_0$
+\State Build topology $\mathcal{T} = \{(i, \mathcal{N}_i) | i \in [1,N]\}$ \Comment{$\mathcal{N}_i$ = neighbors of $C_i$}
+
+\For{$t = 1$ to $R$}
+    \If{topology is dynamic}
+        \State Rebuild $\mathcal{T}$ with new random connections
+    \EndIf
+
+    \State \textbf{Phase 1: Local Training}
+    \For{each client $C_i \in \mathcal{C}$ in parallel}
+        \For{$e = 1$ to $E$}
+            \State $w_i^t \gets w_i^t - \eta \nabla L_i(w_i^t)$ \Comment{Train on local data}
+        \EndFor
+    \EndFor
+
+    \State \textbf{Phase 2: Snapshot Models}
+    \State $\mathcal{S} \gets \{w_1^t, ..., w_N^t\}$ \Comment{Freeze all model states}
+
+    \State \textbf{Phase 3: Peer Aggregation}
+    \For{each client $C_i \in \mathcal{C}$ in parallel}
+        \State $\mathcal{P}_i \gets \{w_i^t\} \cup \{w_j^t | j \in \mathcal{N}_i\}$ \Comment{Own + neighbors from snapshot}
+        \State $w_i^{t+1} \gets \text{FedAvg}(\mathcal{P}_i)$ \Comment{Aggregate peer models}
+    \EndFor
+
+    \State Evaluate average of all models: $\bar{w}^{t+1} = \frac{1}{N}\sum_{i=1}^N w_i^{t+1}$
+\EndFor
+\State \Return $\{w_1^R, ..., w_N^R\}$
+\end{algorithmic}
+\end{algorithm}
+
+\newpage
+\subsection{Algorithm 3: Stochastic Gossip Protocol (Main Contribution)}
+
+\begin{algorithm}[H]
+\caption{Stochastic Gossip Learning with Energy Tracking}
+\label{alg:stochastic_gossip}
+\begin{algorithmic}[1]
+\Require Clients $\mathcal{C}$, topology $\mathcal{T}$, rounds $R$, epochs $E$, probabilities $(p_t, p_a, p_i)$
+\Require Initial train-only rounds $R_0 = 3$, energy costs $(C_t = 100, C_a = 5)$
+\Ensure Trained models $\{w_1^R, ..., w_N^R\}$, energy statistics $\mathcal{E}$
+
+\State Initialize: $w_i^0 \gets w_0$ for all $i$, energy counters $(n_t^i, n_a^i, n_i^i) \gets (0,0,0)$
+\State Initialize: $\text{has\_trained}_i \gets \text{False}$ for all $i$
+
+\For{$t = 1$ to $R$}
+    \If{topology is dynamic}
+        \State Rebuild $\mathcal{T}$
+    \EndIf
+
+    \State \textbf{Phase 1: Stochastic Action Selection}
+    \For{each client $C_i \in \mathcal{C}$}
+        \If{$t \leq R_0$} \Comment{Initial rounds: train or idle only}
+            \State $a_i \gets \text{RandomChoice}(\{\text{train}, \text{idle}\}, \text{weights}=[p_t/(p_t+p_i), p_i/(p_t+p_i)])$
+        \Else
+            \If{$\text{has\_trained}_i = \text{False}$} \Comment{Must train before aggregating}
+                \State $a_i \gets \text{RandomChoice}(\{\text{train}, \text{idle}\}, \text{weights}=[p_t/(p_t+p_i), p_i/(p_t+p_i)])$
+            \Else \Comment{All three actions available}
+                \State $a_i \gets \text{RandomChoice}(\{\text{train}, \text{aggregate}, \text{idle}\}, \text{weights}=[p_t, p_a, p_i])$
+            \EndIf
+        \EndIf
+    \EndFor
+
+    \State \textbf{Phase 2: Execute Training}
+    \For{each client $C_i$ where $a_i = \text{train}$}
+        \For{$e = 1$ to $E$}
+            \State $w_i^t \gets w_i^t - \eta \nabla L_i(w_i^t)$
+        \EndFor
+        \State $n_t^i \gets n_t^i + 1$ \Comment{Increment train counter}
+        \State $\text{has\_trained}_i \gets \text{True}$
+    \EndFor
+
+    \For{each client $C_i$ where $a_i = \text{idle}$}
+        \State $n_i^i \gets n_i^i + 1$ \Comment{Increment idle counter}
+    \EndFor
+
+    \State \textbf{Phase 3: Snapshot Models}
+    \State $\mathcal{S} \gets \{w_j^t | \text{has\_trained}_j = \text{True}\}$
+
+    \State \textbf{Phase 4: Execute Aggregation}
+    \For{each client $C_i$ where $a_i = \text{aggregate}$ \textbf{and} $\text{has\_trained}_i = \text{True}$}
+        \State $\mathcal{P}_i \gets \{w_j^t \in \mathcal{S} | j = i \text{ or } j \in \mathcal{N}_i\}$
+        \If{$|\mathcal{P}_i| \geq 2$} \Comment{Need at least own + 1 neighbor}
+            \State $w_i^{t+1} \gets \text{FedAvg}(\mathcal{P}_i)$
+            \State $n_a^i \gets n_a^i + 1$ \Comment{Increment aggregate counter}
+        \EndIf
+    \EndFor
+
+    \State \textbf{Phase 5: Evaluate \& Calculate Energy}
+    \State Evaluate: $\bar{w}^{t+1} = \frac{1}{N}\sum_{i=1}^N w_i^{t+1}$ on test set
+    \State $E_{\text{total}}^t \gets \sum_{i=1}^N (n_t^i \times C_t + n_a^i \times C_a)$
+    \State Log metrics: $(acc^t, loss^t, E_{\text{total}}^t)$
+\EndFor
+
+\State \textbf{Compute Final Energy Statistics:}
+\State $\mathcal{E} \gets \{E_{\text{total}} = \sum_i (n_t^i \times C_t + n_a^i \times C_a), \text{avg/client}, \text{per-client breakdown}\}$
+\State \Return $\{w_1^R, ..., w_N^R\}, \mathcal{E}$
+\end{algorithmic}
+\end{algorithm}
+
+\newpage
+\subsection{Algorithm 4: Stochastic Action Selection (Detailed)}
+
+\begin{algorithm}[H]
+\caption{Stochastic Action Selection}
+\label{alg:action_selection}
+\begin{algorithmic}[1]
+\Require Client $C_i$, round $t$, initial rounds $R_0$, probabilities $(p_t, p_a, p_i)$
+\Ensure Action $a_i \in \{\text{train}, \text{aggregate}, \text{idle}\}$
+
+\If{$t \leq R_0$} \Comment{Initial rounds constraint}
+    \State $p_{\text{norm\_train}} \gets p_t / (p_t + p_i)$
+    \State $p_{\text{norm\_idle}} \gets p_i / (p_t + p_i)$
+    \State $a_i \gets \text{RandomChoice}([\text{train}, \text{idle}], [p_{\text{norm\_train}}, p_{\text{norm\_idle}}])$
+    \State \Return $a_i$
+\EndIf
+
+\If{$\text{has\_trained}_i = \text{False}$} \Comment{Aggregation safety constraint}
+    \State $p_{\text{norm\_train}} \gets p_t / (p_t + p_i)$
+    \State $p_{\text{norm\_idle}} \gets p_i / (p_t + p_i)$
+    \State $a_i \gets \text{RandomChoice}([\text{train}, \text{idle}], [p_{\text{norm\_train}}, p_{\text{norm\_idle}}])$
+    \State \Return $a_i$
+\EndIf
+
+\State \Comment{All constraints satisfied: all three actions available}
+\State $a_i \gets \text{RandomChoice}([\text{train}, \text{aggregate}, \text{idle}], [p_t, p_a, p_i])$
+\State \Return $a_i$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Algorithm 5: Energy Statistics Calculation}
+
+\begin{algorithm}[H]
+\caption{Calculate Energy Statistics}
+\label{alg:energy_stats}
+\begin{algorithmic}[1]
+\Require Clients $\mathcal{C}$, energy costs $(C_t, C_a)$
+\Ensure Energy statistics $\mathcal{E}$
+
+\State Initialize: $N_t^{\text{total}} \gets 0$, $N_a^{\text{total}} \gets 0$, $N_i^{\text{total}} \gets 0$, $E^{\text{total}} \gets 0$
+
+\For{each client $C_i \in \mathcal{C}$}
+    \State $E_i^{\text{train}} \gets n_t^i \times C_t$
+    \State $E_i^{\text{aggregate}} \gets n_a^i \times C_a$
+    \State $E_i^{\text{total}} \gets E_i^{\text{train}} + E_i^{\text{aggregate}}$
+
+    \State $N_t^{\text{total}} \gets N_t^{\text{total}} + n_t^i$
+    \State $N_a^{\text{total}} \gets N_a^{\text{total}} + n_a^i$
+    \State $N_i^{\text{total}} \gets N_i^{\text{total}} + n_i^i$
+    \State $E^{\text{total}} \gets E^{\text{total}} + E_i^{\text{total}}$
+\EndFor
+
+\State $E^{\text{avg}} \gets E^{\text{total}} / |\mathcal{C}|$
+
+\State $\mathcal{E} \gets \{$
+\State \quad $\text{total\_train\_count}: N_t^{\text{total}},$
+\State \quad $\text{total\_aggregate\_count}: N_a^{\text{total}},$
+\State \quad $\text{total\_idle\_count}: N_i^{\text{total}},$
+\State \quad $\text{total\_energy}: E^{\text{total}},$
+\State \quad $\text{avg\_energy\_per\_client}: E^{\text{avg}}$
+\State $\}$
+
+\State \Return $\mathcal{E}$
+\end{algorithmic}
+\end{algorithm}
+
+% ============================================================================
+\section{Network Topologies}
+% ============================================================================
+
+\subsection{Topology Comparison}
+
+\begin{table}[h]
+\centering
+\caption{Network Topology Comparison}
+\label{tab:topologies}
+\small
+\begin{tabular}{@{}llllll@{}}
+\toprule
+\textbf{Topology} & \textbf{Connections} & \textbf{Messages} & \textbf{Convergence} & \textbf{Scalability} & \textbf{Realism} \\ \midrule
+Fully-Connected & $N-1$ & $O(N^2)$ & Fastest & Poor & Low \\
+Ring & $2K$ & $O(N)$ & Slow & Excellent & Good \\
+Random & $K$ & $O(N)$ & Medium & Good & Moderate \\
+Random-Dynamic & $K$ (changes) & $O(N)$ & Medium & Good & High \\
+Star & Hub: $N-1$, Others: 1 & $O(N)$ & Mixed & Bottleneck & Hierarchical \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Algorithm 6: Topology Building}
+
+\subsubsection{Fully-Connected Topology}
+
+\begin{algorithm}[H]
+\caption{Build Fully-Connected Topology}
+\label{alg:topo_fully}
+\begin{algorithmic}[1]
+\Require Number of clients $N$
+\Ensure Topology $\mathcal{T} = \{(i, \mathcal{N}_i)\}$
+
+\For{$i = 1$ to $N$}
+    \State $\mathcal{N}_i \gets \{j | j \in [1,N], j \neq i\}$ \Comment{Connect to all others}
+\EndFor
+\State \Return $\mathcal{T}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection{Ring Topology}
+
+\begin{algorithm}[H]
+\caption{Build Ring Topology}
+\label{alg:topo_ring}
+\begin{algorithmic}[1]
+\Require Number of clients $N$, neighbors per side $K$
+\Ensure Topology $\mathcal{T} = \{(i, \mathcal{N}_i)\}$
+
+\For{$i = 1$ to $N$}
+    \State $\mathcal{N}_i \gets \emptyset$
+    \For{$k = 1$ to $K$}
+        \State $\text{left} \gets (i - k) \mod N$ \Comment{Wrap around}
+        \State $\text{right} \gets (i + k) \mod N$
+        \State $\mathcal{N}_i \gets \mathcal{N}_i \cup \{\text{left}, \text{right}\}$
+    \EndFor
+\EndFor
+\State \Return $\mathcal{T}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection{Random-Dynamic Topology}
+
+\begin{algorithm}[H]
+\caption{Build Random-Dynamic Topology}
+\label{alg:topo_random_dynamic}
+\begin{algorithmic}[1]
+\Require Number of clients $N$, neighbors per client $K$
+\Ensure Topology $\mathcal{T} = \{(i, \mathcal{N}_i)\}$
+
+\For{$i = 1$ to $N$}
+    \State $\text{candidates} \gets \{j | j \in [1,N], j \neq i\}$
+    \State $\mathcal{N}_i \gets \text{RandomSample}(\text{candidates}, K)$ \Comment{Select $K$ random neighbors}
+\EndFor
+\State \Return $\mathcal{T}$
+
+\State \Comment{Note: This function is called EVERY round in dynamic mode}
+\end{algorithmic}
+\end{algorithm}
+
+% ============================================================================
+\section{Experimental Workflows}
+% ============================================================================
+
+\subsection{Workflow 1: Energy Efficiency Study}
+
+\begin{algorithm}[H]
+\caption{Energy Efficiency Comparison Workflow}
+\label{workflow:energy}
+\begin{algorithmic}[1]
+\State \textbf{Experiment:} Compare energy consumption across different configurations
+
+\State
+\State \textbf{Run 1: Traditional Gossip (Baseline)}
+\State Configuration: mode=gossip, sync\_mode=sync
+\State Expected: Total operations = $N \times R = 10 \times 50 = 500$
+\State Energy: $E = 500 \times 100 = 50{,}000$ units
+
+\State
+\State \textbf{Run 2: Stochastic Gossip (40\% train, 30\% agg, 30\% idle)}
+\State Configuration: mode=gossip, sync\_mode=stochastic
+\State probabilities: $(p_t=0.4, p_a=0.3, p_i=0.3)$
+\State Expected: $\approx 200$ train, $\approx 150$ agg, $\approx 150$ idle
+\State Energy: $E = (200 \times 100) + (150 \times 5) = 20{,}750$ units
+\State \textbf{Savings: 58.5\%}
+
+\State
+\State \textbf{Run 3: Very Energy-Efficient (20\% train, 50\% agg, 30\% idle)}
+\State Configuration: probabilities: $(p_t=0.2, p_a=0.5, p_i=0.3)$
+\State Expected: $\approx 100$ train, $\approx 250$ agg
+\State Energy: $E = (100 \times 100) + (250 \times 5) = 11{,}250$ units
+\State \textbf{Savings: 77.5\%}
+\State \textbf{Question:} Does accuracy degrade significantly?
+
+\State
+\State \textbf{Run 4: Aggressive Training (60\% train, 20\% agg, 20\% idle)}
+\State Configuration: probabilities: $(p_t=0.6, p_a=0.2, p_i=0.2)$
+\State Expected: $\approx 300$ train
+\State \textbf{Question:} Does faster convergence offset higher energy cost?
+
+\State
+\State \textbf{Analysis:}
+\State - Plot: Energy consumption vs Test accuracy
+\State - Plot: Convergence speed (rounds to 95\% accuracy) vs Total energy
+\State - Find: Optimal probability distribution for deployment scenario
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Workflow 2: Topology Impact on Energy Efficiency}
+
+\begin{algorithm}[H]
+\caption{Stochastic Gossip with Different Topologies}
+\label{workflow:topology_energy}
+\begin{algorithmic}[1]
+\State \textbf{Experiment:} How does topology affect energy efficiency in stochastic mode?
+
+\State
+\State \textbf{Configuration:} All runs use same stochastic probabilities
+\State $(p_t=0.4, p_a=0.3, p_i=0.3)$
+
+\State
+\State \textbf{Run 1: Fully-Connected}
+\State Each aggregate includes all $N-1$ neighbor models
+\State Maximum knowledge sharing per aggregation
+\State Expected: Fastest convergence, same energy
+
+\State
+\State \textbf{Run 2: Ring (K=2 neighbors per side)}
+\State Each aggregate includes 4 neighbor models
+\State Slower knowledge propagation
+\State Expected: Slower convergence, same energy
+
+\State
+\State \textbf{Run 3: Random-Dynamic (K=3 neighbors)}
+\State Each aggregate includes 3 neighbor models
+\State Balanced approach
+\State Expected: Medium convergence, same energy
+
+\State
+\State \textbf{Analysis:}
+\State - Same energy consumption (same action probabilities)
+\State - Different convergence speeds
+\State - \textbf{Key Question:} Which topology gives best accuracy for same energy budget?
+\end{algorithmic}
+\end{algorithm}
+
+% ============================================================================
+\section{Configuration Parameters}
+% ============================================================================
+
+\subsection{Stochastic Gossip Configuration}
+
+\begin{lstlisting}[style=python, caption=Configuration (YAML format), label=lst:config]
+# Gossip Protocol Configuration
+gossip:
+  topology: "random_dynamic"
+  sync_mode: "stochastic"  # Enable stochastic mode
+
+  # Stochastic gossip settings
+  stochastic:
+    train_prob: 0.4            # P(train)
+    aggregate_prob: 0.3        # P(aggregate)
+    idle_prob: 0.3             # P(idle)
+    # Note: train_prob + aggregate_prob + idle_prob = 1.0
+
+    initial_train_only_rounds: 3   # First N rounds: train or idle only
+    train_energy_cost: 100.0       # Energy cost per training
+    aggregate_energy_cost: 5.0     # Energy cost per aggregation
+    # Ratio: training is 20x more expensive
+\end{lstlisting}
+
+% ============================================================================
+\section{Energy Efficiency Analysis}
+% ============================================================================
+
+\subsection{Energy Savings Calculation}
+
+For a network with $N$ clients running for $R$ rounds:
+
+\textbf{Traditional Gossip:}
+\begin{equation}
+E_{\text{traditional}} = N \times R \times C_{\text{train}} = 10 \times 50 \times 100 = 50{,}000 \text{ units}
+\end{equation}
+
+\textbf{Stochastic Gossip} (with $p_t=0.4, p_a=0.3, p_i=0.3$):
+\begin{align}
+N_{\text{train}} &\approx p_t \times N \times R = 0.4 \times 10 \times 50 = 200 \\
+N_{\text{aggregate}} &\approx p_a \times N \times R = 0.3 \times 10 \times 50 = 150 \\
+E_{\text{stochastic}} &= N_{\text{train}} \times C_{\text{train}} + N_{\text{aggregate}} \times C_{\text{aggregate}} \\
+&= 200 \times 100 + 150 \times 5 = 20{,}750 \text{ units}
+\end{align}
+
+\textbf{Energy Savings:}
+\begin{equation}
+\text{Savings} = \frac{E_{\text{traditional}} - E_{\text{stochastic}}}{E_{\text{traditional}}} \times 100\% = \frac{50{,}000 - 20{,}750}{50{,}000} \times 100\% = 58.5\%
+\end{equation}
+
+\subsection{Energy Efficiency Ratio}
+
+The ratio of cheap operations (aggregation) to expensive operations (training):
+
+\begin{equation}
+\rho_{\text{efficiency}} = \frac{N_{\text{aggregate}}}{N_{\text{train}}} = \frac{150}{200} = 0.75
+\end{equation}
+
+A higher ratio indicates more knowledge sharing through cheap aggregation rather than expensive training.
+
+% ============================================================================
+\section{Key Design Decisions}
+% ============================================================================
+
+\subsection{Three-State Action Model}
+
+\begin{itemize}
+    \item \textbf{TRAIN}: Full local training with backpropagation ($C = 100$ units)
+    \item \textbf{AGGREGATE}: Model averaging with neighbors ($C = 5$ units, 20× cheaper)
+    \item \textbf{IDLE}: No operation ($C = 0$ units)
+\end{itemize}
+
+\textbf{Rationale:} Training involves full forward/backward passes, while aggregation is simple weight averaging.
+
+\subsection{Initial Training Constraint}
+
+\textbf{Rule:} First $R_0 = 3$ rounds allow only TRAIN or IDLE actions (no AGGREGATE).
+
+\textbf{Rationale:}
+\begin{itemize}
+    \item Prevents aggregation before any models exist
+    \item Ensures network has trained models before gossip begins
+    \item Avoids averaging untrained (random) models
+\end{itemize}
+
+\subsection{Aggregation Safety Constraint}
+
+\textbf{Rule:} Client $C_i$ can only AGGREGATE if $\text{has\_trained}_i = \text{True}$.
+
+\textbf{Rationale:}
+\begin{itemize}
+    \item Client must have trained at least once
+    \item Prevents aggregating untrained models
+    \item Requires minimum of 2 models (own + 1 neighbor) for aggregation
+\end{itemize}
+
+\subsection{Snapshot Mechanism}
+
+\textbf{Rule:} Freeze all model states before aggregation phase begins.
+
+\textbf{Rationale:}
+\begin{itemize}
+    \item Ensures all aggregations use consistent model states
+    \item Prevents cascading updates during peer aggregation
+    \item Without snapshot: If $C_1$ aggregates first and updates its model, then $C_2$ aggregates using $C_1$'s \textit{new} model instead of original $\rightarrow$ inconsistent!
+\end{itemize}
+
+% ============================================================================
+\section{Research Applications}
+% ============================================================================
+
+\subsection{Research Questions}
+
+\textbf{Energy Efficiency:}
+\begin{enumerate}
+    \item How much energy can be saved vs traditional gossip?
+    \item What is the optimal probability distribution $(p_t, p_a, p_i)$?
+    \item Does convergence speed degrade with lower training probability?
+    \item Can we maintain accuracy with 30\% training, 70\% aggregate/idle?
+\end{enumerate}
+
+\textbf{Scalability:}
+\begin{enumerate}[resume]
+    \item How does energy consumption scale with number of clients?
+    \item What is the trade-off between energy and convergence rounds?
+\end{enumerate}
+
+\textbf{Robustness:}
+\begin{enumerate}[resume]
+    \item Does stochastic gossip work well with Non-IID data?
+    \item How does topology affect energy efficiency in stochastic mode?
+\end{enumerate}
+
+\textbf{Deployment:}
+\begin{enumerate}[resume]
+    \item Can adaptive probabilities improve energy-accuracy trade-off?
+    \item Is stochastic gossip viable for battery-constrained devices?
+\end{enumerate}
+
+\subsection{Expected Outcomes}
+
+\begin{table}[h]
+\centering
+\caption{Expected Energy Savings vs Convergence Trade-off}
+\label{tab:energy_tradeoff}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Configuration} & \textbf{Energy Savings} & \textbf{Convergence} & \textbf{Use Case} \\ \midrule
+$(p_t=0.6, p_a=0.2, p_i=0.2)$ & 40\% & Fastest & Performance-critical \\
+$(p_t=0.4, p_a=0.3, p_i=0.3)$ & 58\% & Medium & Balanced \\
+$(p_t=0.2, p_a=0.5, p_i=0.3)$ & 77\% & Slower & Energy-critical \\ \bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Implementation Notes}
+% ============================================================================
+
+\subsection{Python Implementation Skeleton}
+
+\begin{lstlisting}[style=python, caption=Client Energy Tracking Methods]
+class Client:
+    def __init__(self):
+        # Energy tracking
+        self.train_count = 0
+        self.aggregate_count = 0
+        self.idle_count = 0
+        self.has_trained_model = False
+
+    def increment_train_count(self):
+        self.train_count += 1
+        self.has_trained_model = True
+
+    def increment_aggregate_count(self):
+        self.aggregate_count += 1
+
+    def increment_idle_count(self):
+        self.idle_count += 1
+
+    def get_energy_stats(self, train_cost=100.0, aggregate_cost=5.0):
+        train_energy = self.train_count * train_cost
+        aggregate_energy = self.aggregate_count * aggregate_cost
+        total_energy = train_energy + aggregate_energy
+
+        return {
+            'train_count': self.train_count,
+            'aggregate_count': self.aggregate_count,
+            'idle_count': self.idle_count,
+            'train_energy': train_energy,
+            'aggregate_energy': aggregate_energy,
+            'total_energy': total_energy
+        }
+\end{lstlisting}
+
+% ============================================================================
+\section{Conclusion}
+% ============================================================================
+
+The stochastic gossip protocol achieves significant energy savings (up to 77.5\%) in decentralized federated learning by introducing probabilistic action selection. The three-state model (train/aggregate/idle) allows flexible trade-offs between energy efficiency and convergence speed, making it suitable for resource-constrained deployments such as mobile and IoT devices.
+
+Key contributions:
+\begin{itemize}
+    \item Novel three-state action model for energy-aware gossip
+    \item Comprehensive energy tracking and analysis framework
+    \item Configurable probability distributions for different scenarios
+    \item Safety constraints ensuring model quality (initial training, aggregation safety)
+    \item Snapshot mechanism for consistent peer aggregation
+\end{itemize}
+
+% ============================================================================
+% References
+% ============================================================================
+
+\begin{thebibliography}{9}
+
+\bibitem{mcmahan2017}
+McMahan, B., Moore, E., Ramage, D., Hampson, S., \& y Arcas, B. A. (2017).
+\textit{Communication-efficient learning of deep networks from decentralized data}.
+In Artificial Intelligence and Statistics (pp. 1273-1282). PMLR.
+
+\bibitem{boyd2006}
+Boyd, S., Ghosh, A., Prabhakar, B., \& Shah, D. (2006).
+\textit{Randomized gossip algorithms}.
+IEEE Transactions on Information Theory, 52(6), 2508-2530.
+
+\bibitem{li2020}
+Li, T., Sahu, A. K., Zaheer, M., Sanjabi, M., Talwalkar, A., \& Smith, V. (2020).
+\textit{Federated optimization in heterogeneous networks}.
+Proceedings of Machine Learning and Systems, 2, 429-450.
+
+\end{thebibliography}
+
+\end{document}
